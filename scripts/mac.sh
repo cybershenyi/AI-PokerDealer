@@ -1,0 +1,74 @@
+#!/bin/bash
+# Build the Apple Silicon package without Electron Framework or npm tooling.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build/beta.iconset
+name="AI发牌手 Beta 3"
+identifier=cn.aifapishou.desktop.beta3
+version=$(node -p "require('./package.json').version.split('-')[0]")
+mode=release
+flags=()
+if [[ ${1:-} == --test-ui ]]; then
+  mode=test
+  flags=(-D TEST_UI tests/WebKit.swift)
+  identifier+=.uitest
+fi
+if [[ ${CACHE_DEPS:-} != 1 ]];then
+  /bin/bash scripts/node-runtime.sh
+  "$(node -p "require('electron')")" scripts/pack-art.cjs
+  swift scripts/badge.swift
+  iconutil -c icns build/beta.iconset
+fi
+work=$(mktemp -d "$PWD/build/mac-native.XXXXXX")
+app="$work/$name.app"
+mac="$app/Contents/MacOS"
+res="$app/Contents/Resources"
+mkdir -p "$mac" "$res/src/"{main,mac,renderer/art} "$res/node_modules/pngjs"
+swiftc -Osize -whole-module-optimization -target arm64-apple-macos13 src/mac/*.swift ${flags[@]+"${flags[@]}"} -o "$mac/$name"
+strip -x "$mac/$name"
+cp build/node-runtime/node "$mac/dealer-node"
+cp build/node-runtime/LICENSE "$res/LICENSE-Node.txt"
+cp build/beta.icns "$res/AppIcon.icns"
+cp LICENSE package.json "$res/"
+cp -R node_modules/pngjs/{lib,package.json,LICENSE} "$res/node_modules/pngjs/"
+cp -R src/main/{core,platform,index.js,mcpServer.js,mcpTools.js,preload.js} "$res/src/main/"
+cp src/mac/{host.js,png.js} "$res/src/mac/"
+cp src/renderer/{app.js,index.html,styles.css} "$res/src/renderer/"
+cp src/renderer/art/{*.png,NOTICE.txt,LICENSE-Patchy} "$res/src/renderer/art/"
+for asset in src/renderer/art/*-junior.webp;do cp "build/slim-art/$(basename "$asset")" "$res/src/renderer/art/";done
+cat >"$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>$name</string>
+<key>CFBundleDisplayName</key><string>$name</string>
+<key>CFBundleName</key><string>$name</string>
+<key>CFBundleIdentifier</key><string>$identifier</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>90303</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>NSAppleEventsUsageDescription</key><string>用于按你的指令从 Photoshop 取图和将结果写回指定文档。</string>
+</dict></plist>
+EOF
+plutil -lint "$app/Contents/Info.plist"
+xattr -cr "$app"
+if [[ "$mode" == test ]];then
+  codesign --force -s - "$app"
+  mkdir "$work/qa"
+  echo "$work/qa" > build/qa-path
+  DEALER_QA="$work/qa" "$mac/$name"
+  exit $?
+fi
+identity=$(security find-identity -v -p codesigning | awk '/Developer ID Application/{print $2; exit}')
+[[ -n "$identity" ]]
+codesign --force --timestamp --options runtime --identifier "$identifier.node" --entitlements installer/jit.plist -s "$identity" "$mac/dealer-node"
+codesign --force --timestamp --options runtime -s "$identity" "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+codesign -dv --verbose=4 "$app"
+"$mac/dealer-node" -e 'console.log(process.version,process.arch)'
+du -sk "$app"
+echo "$app" > build/latest

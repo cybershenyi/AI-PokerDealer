@@ -1,0 +1,25 @@
+{
+  "name": "ai-fapishou",
+  "productName": "AI发牌手 Beta 3",
+  "version": "0.9.3-beta.3",
+  "description": "AI发牌手 · 独立桌面应用与 Photoshop 联动",
+  "main": "src/main/index.js",
+  "author": "AI发牌手",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack:mac": "bash scripts/mac.sh",
+    "test:mac": "bash scripts/mac.sh --test-ui",
+    "test:bridge": "electron tests/photoshop.cjs",
+    "test": "node tests/review.cjs && node tests/protocol.cjs && node tests/mcpServer.cjs && node tests/mcpTools.cjs && electron tests/windows.cjs",
+    "build:win": "node scripts/pack-win.js"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.4.4",
+    "electron": "35.7.5"
+  }
+}
