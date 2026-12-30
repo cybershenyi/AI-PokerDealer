@@ -371,11 +371,11 @@ function create({ store, engine, bridge, capture, submit, approve, show, control
       check(Object.keys(args).length>1, "请指定卡面、朝向或张数。");
       return applyControl({op:"card", ...args});
     });
-  tool("set_interface", "设置主题、语言、融合或小面板。scale 为百分比，指定 main 或 panel。settings 打开设置。slots 切换席数，selection 切换文档内选区，compare 设置对比，place_confirm 仅控制手动置入。",
-    object({op:choice("slots","compare","selection","place_confirm","theme","language","scale","panel","settings","quit_with_photoshop","fusion"),
+  tool("set_interface", "设置主题、语言、融合或小面板。scale 为百分比，指定 main 或 panel。settings 打开设置。updates 配合 check 或 notes 检查更新或查看日志。slots 切换席数，selection 切换文档内选区，compare 设置对比，place_confirm 仅控制手动置入。",
+    object({op:choice("updates","slots","compare","selection","place_confirm","theme","language","scale","panel","settings","quit_with_photoshop","fusion"),
       value:{type:"string",maxLength:24},window:choice("main","panel"), fusion:fusionSchema}, ["op"]),
     args => {
-      const options = {slots:["4","6","8"],compare:["pair","wipe"],selection:["previous","next"],place_confirm:["on","off"],theme:["light","dark"],language:["zh-CN","zh-Hant","en","ja","ko"],
+      const options = {updates:["check","notes"],slots:["4","6","8"],compare:["pair","wipe"],selection:["previous","next"],place_confirm:["on","off"],theme:["light","dark"],language:["zh-CN","zh-Hant","en","ja","ko"],
         scale:["50","60","70","80","90","100","110","120","130","140","150"],panel:["detach","dock","collapse","focus","pin"],
         quit_with_photoshop:["on","off"]};
       check(args.op === "settings" || (args.op === "fusion" ? !!args.fusion : options[args.op]?.includes(args.value)), "参数与操作不匹配。","INVALID_ARGUMENTS");

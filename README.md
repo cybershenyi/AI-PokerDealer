@@ -14,6 +14,11 @@ AI 发牌手把 [PhotoCraft Station（PCS）](https://github.com/cybershenyi/Pho
 
 *独立版八席牌桌。截图使用演示素材，人物图案是牌背，翻出模型名称和勾选标记才会参与这次生成。*
 
+## 版本与更新
+
+- **Photoshop 兼容性**　Mac 版支持 Apple 芯片和 macOS 13 及以上，已在 Photoshop 2026（27.5.0）测试。Windows x64 版通过 COM 联动，尚待真机验证。可选 UXP 插件要求 Photoshop 27.0 及以上，其他版本的独立联动兼容性尚未逐一验证。
+- **检测更新**　打开「设置 → 检测更新」查询 GitHub 最新正式版，可前往发布页手动下载。内置中英文「更新日志」可离线查看，升级后首次打开主窗会提醒一次。
+
 ## 第一次发牌
 
 ### 1. 打开 Photoshop 联动

@@ -34,6 +34,7 @@
     paste: () => call("ui:paste"),
     feather: (value, final, key) => call("ps:feather", value, final, key),
     layerState: () => call("ps:layer"),
+    openRelease: () => call("ui:releasePage"),
     openPCS: () => call("ui:pcs"),
     reload: () => call("ui:sync"),
     addModel: (id, m) => call("ui:model", id, m),

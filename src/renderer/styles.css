@@ -542,6 +542,7 @@ dialog .fusion {
   flex-wrap: wrap;
 }
 main.dealer {
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   overflow: auto;
@@ -592,6 +593,7 @@ main.dealer {
   padding-block: 5px;
 }
 .deck {
+  overflow: clip;
   flex: 1;
   display: grid;
   container-type: size;
@@ -1656,3 +1658,6 @@ header .scaleQuick:hover { background: var(--tint); }
 .slot.seatLift { z-index: 5; filter:drop-shadow(0 6px 8px #0005); cursor:grabbing; }
 .slot.seatLift * { cursor:grabbing; }
 .slot.seatDrop { outline:2px solid var(--accent); outline-offset:-2px; border-radius:8px; opacity:.65; }
+
+.releaseNotes { margin:0; padding-inline-start:20px; line-height:1.55 }
+.releaseNotes li + li { margin-top:6px }

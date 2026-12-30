@@ -60,6 +60,17 @@ function tr(key) {
   return lang === "zh-CN" ? key : messages[key]?.[lang] ?? key;
 }
 const messages = {
+  "检测更新": {"zh-Hant": "檢查更新", "en": "Check for Updates", "ja": "更新を確認", "ko": "업데이트 확인"},
+  "更新日志": {"zh-Hant": "更新日誌", "en": "Release Notes", "ja": "更新履歴", "ko": "업데이트 내역"},
+  "更新提醒": {"zh-Hant": "更新提醒", "en": "What’s New", "ja": "更新のお知らせ", "ko": "업데이트 안내"},
+  "已更新至": {"zh-Hant": "已更新至", "en": "Updated to", "ja": "更新しました", "ko": "업데이트 완료"},
+  "知道了": {"zh-Hant": "知道了", "en": "Got it", "ja": "閉じる", "ko": "확인"},
+  "正在检测更新…": {"zh-Hant": "正在檢查更新…", "en": "Checking for updates…", "ja": "確認中…", "ko": "업데이트 확인 중…"},
+  "发现新版本": {"zh-Hant": "發現新版本", "en": "Update available", "ja": "新しいバージョン", "ko": "새 버전"},
+  "已是最新版本": {"zh-Hant": "已是最新版本", "en": "Up to date", "ja": "最新です", "ko": "최신 버전입니다"},
+  "检测失败，可前往发布页查看。": {"zh-Hant": "檢查失敗，可前往發布頁查看。", "en": "Check failed. Visit the releases page.", "ja": "確認できません。リリースページをご覧ください。", "ko": "확인 실패. 릴리스 페이지를 확인하세요."},
+  "打开发布页": {"zh-Hant": "開啟發布頁", "en": "View Release", "ja": "リリースページを開く", "ko": "릴리스 페이지 열기"},
+
   "对比原选区":{"zh-Hant":"對比原選區",en:"Compare selection",ja:"元の選択範囲と比較",ko:"원본 선택 영역 비교"},
   "对比原图":{"zh-Hant":"對比原圖",en:"Compare original",ja:"原画と比較",ko:"원본 비교"},
   "对比其他结果":{"zh-Hant":"對比其他結果",en:"Compare results",ja:"他の結果と比較",ko:"다른 결과 비교"},

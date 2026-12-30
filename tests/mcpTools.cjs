@@ -132,7 +132,7 @@ const { tools, call } = create({
     return store.submitBatch({ tasks: specs.map((t) => ({ ...t, index: 0 })) })
       .tasks;
   },
-  control: async cmd => cmd.moveTo===3 || ["slots","compare","selection","place_confirm"].includes(cmd.op) || cmd.style === "art" || cmd.value === "zh-Hant",
+  control: async cmd => cmd.moveTo===3 || ["updates","slots","compare","selection","place_confirm"].includes(cmd.op) || cmd.style === "art" || cmd.value === "zh-Hant",
   approve: async (title, detail) => {
     dialogs.push({ title, detail });
     return decision();
@@ -177,7 +177,7 @@ async function test() {
   assert((await invoke("set_card",{seat:1,style:"art"})).ok);
   assert((await invoke("set_interface",{op:"language",value:"zh-Hant"})).ok);
   assert((await invoke("set_card",{seat:1,moveTo:3,style:"seed"})).ok);
-  for(const [op,value] of Object.entries({slots:"8",compare:"wipe",selection:"next",place_confirm:"off"}))
+  for(const [op,value] of Object.entries({updates:"notes",slots:"8",compare:"wipe",selection:"next",place_confirm:"off"}))
     assert((await invoke("set_interface",{op,value})).ok);
   assert.equal((await reject("set_interface",{op:"slots",value:"7"})).status,"INVALID_ARGUMENTS");
   assert.equal((await reject("set_card",{seat:9,face:"front"})).status,"INVALID_ARGUMENTS");

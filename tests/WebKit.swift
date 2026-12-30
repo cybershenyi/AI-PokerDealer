@@ -343,7 +343,7 @@
           const expected=layout();
           for(let j=0;j<18;j++){
             document.querySelector('[data-act="slots:'+(j%3)+'"]').click();
-            if(D.slots!==4+2*(j%3)||layout()!==expected)throw Error("seat layout "+j);
+            if(D.slots!==4+2*(j%3)||layout()!==expected)throw Error("seat layout "+JSON.stringify([j,D.slots,expected,layout(),drawer,busy]));
           }
           changeSlots(1);
           D.seats.forEach(s=>{s.on=false;s.style="auto"});
@@ -418,6 +418,20 @@
         try await shot(main,theme+"Ark")
         _ = try await main.evaluateJavaScript("window.endArkTest();true")
         try await shot(main,theme+"Six")
+        _ = try await main.callAsyncJavaScript("""
+          if (!newerVersion("v1.0.10") || newerVersion("v1.0.0") || newerVersion("v0.99.99")) throw Error("semver");
+          localStorage.removeItem("dealer.seenBuild"); afterUpgrade();
+          if(drawer!=="releaseNotes")throw Error("legacy");close();
+          localStorage.setItem("dealer.seenBuild","90511");afterUpgrade();
+          if (drawer!=="releaseNotes"||!modal.textContent.includes("AI Dealer")) throw Error("notice");
+          close();afterUpgrade();if(modal.open)throw Error("duplicate");
+          await checkUpdate(async()=>"v1.1.0");
+          if(!modal.textContent.includes("v1.1.0"))throw Error("update");close();
+          await checkUpdate(async()=>{throw Error("offline")}); if(!modal.querySelector('[data-act="releasePage"]'))throw Error("offline"); close();
+          await remoteControl({op:"updates",value:"notes"});
+          """,arguments:[:],in:nil,contentWorld:.page)
+        try await shot(main,theme+"Notes")
+        try await click(main,"close")
         _ = try await main.callAsyncJavaScript("""
           const before=JSON.stringify(D);
           window.restoreRelease=()=>{D=JSON.parse(before);save();render();return true};

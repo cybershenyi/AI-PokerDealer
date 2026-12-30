@@ -1,0 +1,61 @@
+"use strict";
+const dealerVersion = "1.0.0";
+const dealerBuild = 100002;
+const releaseHistory = [{
+  title: "AI 发牌手正式登场，一次圈选，八席模型同时开工",
+  en: "AI Dealer launches with one selection and up to eight models at once",
+  rows: [
+    ["翻牌选模型","一段提示词发给多个模型，长按卡牌拖动排序。","Build your deck","Share one prompt across models. Hold and drag to reorder cards."],
+    ["选区历史","在当前文档循环切换之前的选区。","Selection history","Revisit selections independently in each document."],
+    ["返图对比","记住滑动或并排偏好，选中结果可继续修改。","Compare results","Remember swipe or side-by-side mode and refine a result."],
+    ["置入文档","选区返图以智能对象置入，可继续调整边缘和深度融合。","Place in document","Place edits as Smart Objects and adjust blending later."],
+    ["小面板","主窗和小面板分别记住 50% 到 150% 的缩放。","Compact panel","Remember separate zoom levels from 50% to 150%."],
+    ["MCP","支持管理牌桌、取图和任务。付费生成与置入仍需确认。","MCP","Control cards, capture and jobs. Paid requests and placement require confirmation."],
+    ["版本更新","支持检测更新、查看更新日志，升级后首次打开显示提醒。","Updates","Check for updates, read release notes and see a one-time notice after upgrading."]
+  ]
+}];
+function newerVersion(tag) {
+  if (!/^v?\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(tag)) throw Error("Unexpected release tag");
+  const current=dealerVersion.split(".").map(Number);
+  const next=tag.replace(/^v/,"").split(".").map(Number);
+  const part=next.findIndex((n,i)=>n!==current[i]);
+  return part>=0 && next[part]>current[part];
+}
+function releaseNotes(upgraded=false) {
+  const r=releaseHistory[0];
+  const section=(english)=>'<b>1.0.0 · '+esc(english?r.en:r.title)+'</b><ul class="releaseNotes">'+
+    r.rows.map(row=>'<li><strong>'+esc(row[english?2:0])+'</strong>　'+esc(row[english?3:1])+'</li>').join("")+'</ul>';
+  show("releaseNotes",tr(upgraded?"更新提醒":"更新日志"),
+    (upgraded?'<b>'+tr("已更新至")+' '+dealerVersion+'</b>':"")+
+    section(false)+'<hr>'+section(true)+btn("close",tr("知道了"),"primary"));
+}
+function afterUpgrade() {
+  if (floating) return;
+  const key="dealer.seenBuild";
+  const last=Number(localStorage.getItem(key));
+  if (last>=dealerBuild) return;
+  const existing=last>0 || ["dealer","studio","tool","main-scale"].some(k=>localStorage.getItem(k)!==null);
+  if (existing && modal.open) {
+    modal.addEventListener("close",afterUpgrade,{once:true});
+    return;
+  }
+  if (existing) releaseNotes(true);
+  localStorage.setItem(key,String(dealerBuild));
+}
+async function checkUpdate(read=async()=>{
+  const response=await fetch("https://api.github.com/repos/cybershenyi/AI-PokerDealer/releases/latest",{
+    credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw Error("Release unavailable");
+  return (await response.json()).tag_name;
+}) {
+  show("update",tr("检测更新"),'<div role="status" id="checkResult">'+tr("正在检测更新…")+'</div>');
+  const box=$("#checkResult");
+  try {
+    const tag=await read();
+    box.textContent=newerVersion(tag)?tr("发现新版本")+" "+tag:tr("已是最新版本")+" · "+dealerVersion;
+  } catch {
+    box.textContent=tr("检测失败，可前往发布页查看。");
+  }
+  if(box.isConnected && modal.open) box.insertAdjacentHTML("afterend",btn("releasePage",tr("打开发布页"),"primary"));
+}

@@ -1466,6 +1466,7 @@ async function settings(i = P.findIndex((p) => p.keySource), warning = "") {
     "settings",
     tr("设置"),
     `${warning ? `<small role="alert">${esc(warning)}</small>` : ""}
+ <div class="line"><b>v${dealerVersion}</b>${btn("checkUpdate",tr("检测更新"),"push")}${btn("releaseNotes",tr("更新日志"))}</div>
  <div id="pluginEntry">${pluginEntry()}</div>
  <div class="line"><b>${tr("厂商")} · ${services(P).length}</b>${btn("reload", tr("从 PCS 刷新"), "push")}${btn("new", `＋ ${tr("新增接口")}`)}</div>
  <select id="service" aria-label="${tr("厂商")}">${options(p.id)}</select>
@@ -1950,6 +1951,9 @@ async function action(key) {
       return connection(k, v);
     case "plugin":
       return pluginAction(v);
+    case "checkUpdate": return checkUpdate();
+    case "releaseNotes": return releaseNotes();
+    case "releasePage": return AI.openRelease();
     case "pcs": return AI.openPCS();
     case "reload":
       await AI.reload();
@@ -2203,7 +2207,7 @@ async function sync(event = {}) {
     focusId = items()[0]?.id;
   }
   render();
-  if (!old) pluginAction("status", !floating);
+  if (!old) pluginAction("status", !floating).then(afterUpgrade);
   if (event.type === "credentials") refreshKeyControls();
   if (event.type === "task-error") notice(problem(event.error));
   if (event.type === "handoff" && !event.result.ok) notice(event.result.reason);
@@ -2215,6 +2219,12 @@ async function remoteControl(command) {
     scale = Number(value);
     localStorage.setItem(scaleKey, value);
     render();
+    return true;
+  }
+  if (op === "updates") {
+    if (value==="check") await checkUpdate();
+    else if (value==="notes") releaseNotes();
+    else return false;
     return true;
   }
   if (op === "settings") {

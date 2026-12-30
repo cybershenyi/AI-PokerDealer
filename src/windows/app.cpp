@@ -318,6 +318,9 @@ J invoke(View &v, string c, J &a) {
     SetWindowTextW(v.h, wide(a.at(1).get<string>() + (&v == &panel ? "" : " · 1.0.0")).c_str());
     return true;
   }
+  if (c == "ui:releasePage") {
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(v.h, L"open", L"https://github.com/cybershenyi/AI-PokerDealer/releases/latest", nullptr, nullptr, SW_SHOW)) > 32;
+  }
   if (c == "ui:pcs") {
     ShellExecuteW(v.h, L"open", L"https://github.com/cybershenyi/PhotoCraft-Station", nullptr, nullptr,
                   SW_SHOW);

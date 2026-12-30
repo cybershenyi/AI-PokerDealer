@@ -42,7 +42,7 @@ cp LICENSE package.json "$res/"
 cp -R node_modules/pngjs/{lib,package.json,LICENSE} "$res/node_modules/pngjs/"
 cp -R src/main/{core,platform,index.js,mcpServer.js,mcpTools.js,preload.js} "$res/src/main/"
 cp src/mac/{host.js,png.js} "$res/src/mac/"
-cp src/renderer/{app.js,locale.js,ornament.js,compare.js,index.html,styles.css,compare.css} "$res/src/renderer/"
+cp src/renderer/{app.js,updates.js,locale.js,ornament.js,compare.js,index.html,styles.css,compare.css} "$res/src/renderer/"
 cp src/renderer/art/{*.png,NOTICE.txt,LICENSE-Patchy} "$res/src/renderer/art/"
 for asset in src/renderer/art/*-junior.webp src/renderer/art/front-*.webp;do cp "build/slim-art/$(basename "$asset")" "$res/src/renderer/art/";done
 cat >"$app/Contents/Info.plist" <<EOF
@@ -53,7 +53,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>100001</string>
+<key>CFBundleVersion</key><string>100002</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$identifier</string><key>CFBundleURLSchemes</key><array><string>aipokerdealer</string></array></dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>

@@ -520,6 +520,10 @@ ipcMain.handle("core:set", (_, key, v) => {
 });
 ipcMain.handle("ps:feather", (_, value, final, key) => follow.feather(value, final === true, key));
 ipcMain.handle("ps:layer", () => follow.layerState());
+ipcMain.handle("ui:releasePage", () => {
+  const url = "https://github.com/cybershenyi/AI-PokerDealer/releases/latest";
+  return mac ? ad.openFolder(url) : require("electron").shell.openExternal(url);
+});
 ipcMain.handle("ui:pcs", () => {
   const url = "https://github.com/cybershenyi/PhotoCraft-Station";
   return mac ? ad.openFolder(url) : require("electron").shell.openExternal(url);

@@ -44,7 +44,7 @@ async function callTool(name,a){
  else if(op==="quit_with_photoshop"&&["on","off"].includes(value))await native("ui:rail","quit-"+value);
  else if(op==="panel"&&["pin","detach","dock","collapse","focus"].includes(value))await native("ui:layout",value);
  else if(name==="set_card"||op==="settings"||
- ({slots:["4","6","8"],compare:["pair","wipe"],selection:["previous","next"],place_confirm:["on","off"]})[op]?.includes(value)||op==="scale"&&["50","60","70","80","90","100","110","120","130","140","150"].includes(value)){
+ ({updates:["check","notes"],slots:["4","6","8"],compare:["pair","wipe"],selection:["previous","next"],place_confirm:["on","off"]})[op]?.includes(value)||op==="scale"&&["50","60","70","80","90","100","110","120","130","140","150"].includes(value)){
  if(!await native("control",name==="set_card"?{op:"card",...a}:a))throw Error();
  }else throw Error();return ok({});
  }
