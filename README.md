@@ -8,11 +8,11 @@
 AI 发牌手把 [PhotoCraft Station（PCS）](https://github.com/cybershenyi/PhotoCraft-Station) 和 [Patchy Station（PS）](https://github.com/cybershenyi/Patchy-Station) 的多模型修图功能带到了 Photoshop。圈一次选区，写一句提示词，翻开几张牌，让不同模型各修一版。挑中喜欢的结果，直接放回原图。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dealer-dark.png">
-  <img src="assets/readme/dealer-light.png" width="100%" alt="AI 发牌手独立版的八席牌桌">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dealer-icons-dark.png">
+  <img src="assets/readme/dealer-icons-light.png" width="100%" alt="AI 发牌手独立版的八席牌桌">
 </picture>
 
-*独立版八席牌桌。截图使用演示素材，人物图案是牌背，翻出模型名称和勾选标记才会参与这次生成。*
+*独立版八席牌桌。豆包·豆姐使用角色卡，其余七席使用厂商图标。点击牌背，翻到正面并勾选模型即可参与生成。*
 
 ## 版本与更新
 

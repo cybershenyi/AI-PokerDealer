@@ -442,9 +442,11 @@
           await remoteControl({op:"compare",value:"wipe"});
           const route=P.find(isArk);
           if(!await remoteControl({op:"card",seat:2,providerId:route.id,modelId:route.models[0].id,style:"seed"})||D.seats[1].arkPortrait!=="seed")throw Error("role");
-          D.seats.forEach((s,i)=>{s.on=false;s.style="character";s.manualStyle=true});
+          D.seats.forEach((s,i)=>{s.on=false;s.style=i===1?"character":"icon";s.manualStyle=true});
           D.prompt="给角色换一套星空主题的服装，保留原来的构图。";
           render();
+          if(document.querySelectorAll(".card.off .branded").length!==7 ||
+             !document.querySelector('.card.off img.portrait[src="art/seed-junior.webp"]'))throw Error("release covers");
           """,arguments:[:],in:nil,contentWorld:.page)
         try await shot(main,theme+"Release")
         _ = try await main.evaluateJavaScript("window.restoreRelease()")
