@@ -16,16 +16,31 @@ class PhotoshopBridge {
     this.store = store;
     this.bus = bus || (() => {});
     this.platform = platform();
+    this.lastWriteKey = null;
+    this.lastCapture = null;
     this.root = this.platform.taskRoot();
     fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
     fs.mkdirSync(path.join(this.root, "jobs"), { recursive: true });
     fs.mkdirSync(path.join(this.root, "commands"), { recursive: true });
   }
 
-  jsxSource(reply) {
+  jsxSource(reply, options = {}) {
     const launchCommand = this.platform.appLaunchCommand("TOKEN");
+    // The watcher clears host on deselect. Keep just the previous handoff
+    // for safe copy replacement, never for submitting or writing results.
+    const old = this.store.state.host || this.lastCapture;
     return jsx.buildMenuScript({
       reply,
+      expectedDocId: options.expectedDocId,
+      requireSelection: options.requireSelection === true,
+      keepSelectionCopy: options.keepSelectionCopy === true,
+      previousCopy: old?.selectionCopy && {
+        docId: old.selectionCopy.docId,
+        name: old.selectionCopy.name,
+        historyId: old.selectionCopy.historyId,
+        source: old.docId,
+        selectionKey: old.selectionKey,
+      },
       platformName: this.platform.name,
       taskRoot: this.root,
       launchCommand: launchCommand.replace("TOKEN", ""),
@@ -85,7 +100,7 @@ class PhotoshopBridge {
       return { ok: false, reason: "交接清单不存在或尚未写完" };
     let data;
     try {
-      data = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      data = JSON.parse(fs.readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""));
     } catch (_) {
       return { ok: false, reason: "交接清单无法解析" };
     }
@@ -100,6 +115,7 @@ class PhotoshopBridge {
     if (fs.existsSync(consumed)) return { ok: false, reason: "重复回调已拒绝" };
     fs.writeFileSync(consumed, String(Date.now()));
     this.store.set("host", data);
+    this.lastCapture = data;
     this.store.save();
     return { ok: true, target: data };
   }
@@ -112,8 +128,8 @@ class PhotoshopBridge {
     return { ok, reason };
   }
 
-  async writeback(galleryIds, batchName, fusion) {
-    const target = require("./target").resolveTarget(this.store, galleryIds);
+  async writeback(galleryIds, batchName, fusion, options) {
+    const target = require("./target").resolveTarget(this.store, galleryIds, options);
     if (!target.ok) return target;
     if (this.writing) return { ok: false, detail: "上一批仍在写入" };
     this.writing = true;
@@ -216,14 +232,23 @@ class PhotoshopBridge {
         status: "TIMEOUT",
         detail: "Photoshop 未返回回写结果，请检查脚本权限；候选图仍在图库。",
       };
+    if (result.status === "OK" && !verifiedWriteback(result, cmd)) {
+      result.status = "UNKNOWN_RESULT";
+      result.detail = "Photoshop 未确认智能对象和蒙版，请检查原文档，勿直接重试。";
+      result.verified = false;
+    }
     this.store.addHistory({
       action: "writeback",
       commandId,
       status: result.status,
       detail: result.detail,
+      verified: result.verified === true,
+      groupId: result.groupId,
+      groupMask: result.groupMask,
       layers: result.createdLayers,
     });
     if (result.status === "OK") {
+      this.lastWriteKey = result.selectionKey || null;
       for (const g of items) {
         const t = this.store.getTask(g.taskId);
         if (t) {
@@ -233,7 +258,7 @@ class PhotoshopBridge {
       }
       this.store.save();
     }
-    return { ok: result.status === "OK", ...result };
+    return { ...result, ok: result.status === "OK" };
   }
 
   diagnostics() {
@@ -252,6 +277,18 @@ class PhotoshopBridge {
       host: this.store.state.host,
     };
   }
+}
+
+function verifiedWriteback(result, cmd) {
+  const layers = result.createdLayers;
+  return result.verified === true &&
+    result.commandId === cmd.commandId && result.docId === cmd.docId &&
+    Number.isSafeInteger(result.groupId) && result.groupId > 0 &&
+    result.groupMask === Boolean(cmd.deepMaskFile) &&
+    Array.isArray(layers) && layers.length === cmd.layers.length &&
+    layers.every((l, i) => Number.isSafeInteger(l?.id) && l.id > 0 &&
+      l.smartObject === true && l.edgeMask === true && l.visible === cmd.layers[i].visible) &&
+    new Set([result.groupId, ...layers.map((l) => l.id)]).size === layers.length + 1;
 }
 
 module.exports = { PhotoshopBridge };

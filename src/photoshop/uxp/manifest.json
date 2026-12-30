@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 5,
+  "id": "cn.aifapishou.photoshop.panel",
+  "name": "AI 发牌手",
+  "version": "0.9.4",
+  "main": "index.html",
+  "host": { "app": "PS", "minVersion": "27.0.0", "data": { "apiVersion": 2 } },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "aiPokerDealer",
+      "label": { "default": "AI 发牌手" },
+      "minimumSize": { "width": 208, "height": 356 },
+      "maximumSize": { "width": 2000, "height": 2000 },
+      "preferredDockedSize": { "width": 250, "height": 380 },
+      "preferredFloatingSize": { "width": 264, "height": 382 },
+      "icons": [
+        { "width": 23, "height": 23, "path": "icons/rail.png", "scale": [1, 2], "theme": ["all"] }
+      ]
+    }
+  ],
+  "icons": [
+    { "width": 48, "height": 48, "path": "icons/plugin.png", "scale": [1, 2], "theme": ["all"], "species": ["pluginList"] }
+  ],
+  "requiredPermissions": { "launchProcess": { "schemes": ["aipokerdealer"] } }
+}

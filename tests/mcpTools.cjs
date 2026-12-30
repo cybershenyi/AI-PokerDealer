@@ -69,7 +69,18 @@ ad.triggerPhotoshopJsx = async (_, file) => {
       status: writeStatus,
       docId: cmd.docId,
       detail: secret,
-      createdLayers: cmd.layers.map((l) => ({ name: l.name, path: l.file })),
+      commandId: cmd.commandId,
+      verified: true,
+      groupId: 200,
+      groupMask: !!cmd.deepMaskFile,
+      createdLayers: cmd.layers.map((l, i) => ({
+        name: l.name,
+        path: l.file,
+        id: 201 + i,
+        smartObject: true,
+        edgeMask: true,
+        visible: l.visible,
+      })),
     }),
   );
   return { ok: true };

@@ -30,7 +30,7 @@ const clipboard = {
     return { isEmpty: () => !bytes.length, toPNG: () => bytes };
   },
 };
-function start({ store, bus, bridge, engine }) {
+function start({ store, bus, bridge, engine, follow }) {
   const checked = (id) => {
     if (typeof id !== "string" || !/^[a-z0-9_-]{1,120}$/i.test(id))
       throw Error("无效服务商");
@@ -50,6 +50,8 @@ function start({ store, bus, bridge, engine }) {
       pending.delete(id);
       if (msg.error) request.reject(Error(msg.error));
       else request.resolve(msg.value);
+    } else if (type === "selectionHint") {
+      follow.hint();
     } else if (type === "layout") {
       detached = msg.detached;
       bus({ type: "layout" });
@@ -116,9 +118,14 @@ function layout(mode, store, bus) {
     store.set("settings.alwaysOnTop", pinned);
     send("pin", pinned);
     bus({ type: "layout" });
-  } else if (["detach", "dock", "focus"].includes(mode)) send("layout", mode);
+  } else if (["detach", "dock", "focus", "collapse"].includes(mode))
+    send("layout", mode);
 }
 module.exports = {
+  psApps: () => ask("psApps"),
+  isRunning: async (path) => !!(await ask("psApps"))[path],
+  openPS: (path) => ask("openPS", path),
+  openUXP: () => ask("uxp"),
   hasSecret: (id) => ask("hasSecret", id),
   ipcMain,
   dialog,

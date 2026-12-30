@@ -53,7 +53,7 @@ const c = JSON.parse(
 ).transport;
 assert.equal(
   c.command,
-  "/Applications/AI发牌手 Beta 3.app/Contents/MacOS/AI发牌手 Beta 3",
+  "/Applications/AI发牌手 Beta 4.app/Contents/MacOS/AI发牌手 Beta 4",
 );
 assert(
   c.args[0] === "--mcp-stdio" ||

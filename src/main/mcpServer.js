@@ -270,6 +270,24 @@ function codexClient(config) {
       throw Error("无法读取 Codex 配置，请检查 Codex CLI 和配置文件。");
     }
     const t = entry.transport;
+    // Only replace a previous default install. A customized command must be preserved.
+    if (
+      entry.enabled &&
+      t?.type === "stdio" &&
+      !t.cwd &&
+      !t.env &&
+      !t.env_vars?.length &&
+      config.command ===
+        "/Applications/AI发牌手 Beta 4.app/Contents/MacOS/AI发牌手 Beta 4" &&
+      t.command ===
+        "/Applications/AI发牌手 Beta 3.app/Contents/MacOS/AI发牌手 Beta 3" &&
+      JSON.stringify(t.args) ===
+        JSON.stringify([
+          "--mcp-stdio",
+          path.join(home, "Library/Application Support/AI发牌手 Beta 3"),
+        ])
+    )
+      return false;
     if (
       !entry.enabled ||
       t?.type !== "stdio" ||
@@ -414,13 +432,16 @@ function start({ store, tools, call, bus = () => {} }) {
     })();
     return configuring;
   }
-  async function copy() {
+  async function copy(chat = false) {
     const host =
       process.env.DEALER_APP && !process.versions.electron
         ? require("../mac/host")
         : require("electron");
     await host.clipboard.writeText(
-      JSON.stringify({ mcpServers: { [serverName]: config } }, null, 2),
+      (chat
+        ? "请连接本机 AI 发牌手 MCP（ai_fapaishou）。先调用 get_status 和 list_models 检查连接与模型，仅汇报状态，不提交生成或修改文档。若尚未配置，请保留其他 MCP 服务，使用下方配置注册此服务，并告知我是否需要新开对话。\n"
+        : "") +
+        JSON.stringify({ mcpServers: { [serverName]: config } }, null, 2),
     );
     return toggle(true);
   }

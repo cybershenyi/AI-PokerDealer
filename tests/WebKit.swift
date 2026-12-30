@@ -67,10 +67,20 @@
           if (!img.naturalWidth || !img.naturalHeight) throw Error("图片无法解码");
         }));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})));
         const errors = [];
-        for (const el of document.querySelectorAll('html,header,main,main>aside,main>section,dialog[open]')) {
+        for (const el of document.querySelectorAll('html,header,main,main>aside,main>section,.deck,dialog[open]')) {
           const extra = el.scrollWidth - el.clientWidth;
           if (extra > 1) errors.push(el.tagName + ' 横向溢出 ' + extra + 'px');
+        }
+        for (const card of document.querySelectorAll(".card")) {
+          const rect = card.getBoundingClientRect();
+          const deck = card.closest(".deck").getBoundingClientRect();
+          if (!rect.width || Math.abs(rect.width*1.4-rect.height)>1 ||
+              rect.top<deck.top-1 || rect.bottom>deck.bottom+1 ||
+              getComputedStyle(card.querySelector(".portrait")).objectFit !== "contain" ||
+              card.classList.contains("active") !== (card.getAttribute("aria-pressed")==="true"))
+            errors.push(card.dataset.act + " 牌面比例、布局或选中状态异常");
         }
         for (const button of document.querySelectorAll('header button,dialog[open] [data-act="close"]')) {
           const box = button.getBoundingClientRect();
@@ -85,6 +95,12 @@
           const fg = brightness(css.color), bg = brightness(css.backgroundColor);
           if (parseFloat(css.fontSize) < 12 || (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05) < 4.5)
             errors.push(node.tagName + ' 文字过小或对比度不足');
+        }
+        for (const face of document.querySelectorAll('.card .face')) {
+          const fg = brightness(getComputedStyle(face).color);
+          const bg = brightness(getComputedStyle(face, '::before').backgroundColor);
+          if ((Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05) < 4.5)
+            errors.push(face.dataset.frame + ' 正面文字对比度不足');
         }
         return errors.join(', ');
         """, arguments: [:], in: nil, contentWorld: .page)
@@ -110,6 +126,13 @@
       ] {
         try await click(web, action)
         try await check(web, "document.querySelector('dialog[open] \(selector)')")
+        if action == "settings" {
+          try await check(
+            web, "document.querySelectorAll('#followControls [role=switch]').length===3")
+        } else {
+          try await check(
+            web, "document.querySelector('#mcpControls [data-act=\"mcp:copy-chat\"]')")
+        }
         try await shot(web, prefix + action)
         try await click(web, "close")
         try await check(web, "!document.querySelector('dialog').open")
@@ -118,6 +141,10 @@
 
     func run() async throws {
       let main = try await ready()
+      try await check(
+        main,
+        "document.querySelector('main.dealer') && document.querySelector('nav button').dataset.act==='view:dealer'"
+      )
       let originalDark =
         try await main.callAsyncJavaScript(
           "return document.documentElement.classList.contains('dark')", arguments: [:], in: nil,
@@ -125,7 +152,7 @@
       if originalDark { try await click(main, "theme") }
       for theme in ["light", "dark"] {
         try await check(main, "document.documentElement.classList.contains('\(theme)')")
-        for tab in ["studio", "dealer", "tool"] {
+        for tab in ["dealer", "studio", "tool"] {
           try await click(main, "view:" + tab)
           try await click(main, "view:" + tab)
           try await check(
@@ -136,6 +163,31 @@
           if tab == "dealer" { try await click(main, "slots:0") }
           try await shot(main, theme + tab)
           if tab == "dealer" {
+            let initial =
+              try await main.callAsyncJavaScript(
+                "return document.querySelector('.card').getAttribute('aria-pressed')==='true'",
+                arguments: [:], in: nil, contentWorld: .page) as? Bool == true
+            try await click(main, "seat:0")
+            try await check(
+              main,
+              "document.querySelector('.card').getAttribute('aria-pressed')==='\(!initial)' && (selectedModels().some(m=>m.i===0)===\(!initial))"
+            )
+            try await shot(main, theme + "flip")
+            try await click(main, "seat:0")
+            try await check(
+              main,
+              "document.querySelector('.card').getAttribute('aria-pressed')==='\(initial)' && (selectedModels().some(m=>m.i===0)===\(initial))"
+            )
+            try await click(main, "seat-settings:0")
+            try await check(
+              main,
+              "document.querySelector('dialog[open] select[data-provider]') && document.querySelectorAll('dialog [data-act^=\"cards:\"]').length===4"
+            )
+            try await shot(main, theme + "seat")
+            try await click(main, "close")
+            try await click(main, "slots:1")
+            try await check(main, "document.querySelectorAll('.card').length === 6")
+            try await shot(main, theme + "dealer6")
             try await click(main, "slots:2")
             try await check(main, "document.querySelectorAll('.card').length === 8")
             try await shot(main, theme + "dealer8")
@@ -186,6 +238,22 @@
           )
         }
         try await shot(panel, theme + "floating")
+        if let win = dealer.panel, let area = win.screen?.visibleFrame {
+          let sim = Rail { win }
+          sim.simulateLayout(area)
+          let y = win.frame.minY
+          win.setFrameOrigin(NSPoint(x: area.maxX - win.frame.width - 7, y: y))
+          sim.moved(win)
+          try await waitFor("贴边吸附") { abs(win.frame.maxX - area.maxX) < 1 }
+          let parked = win.frame
+          sim.collapse(win)
+          guard !win.isVisible else { throw UIFailure("浮窗没有收起") }
+          sim.reveal()
+          guard win.isVisible, win.frame == parked else { throw UIFailure("贴边位置未保留") }
+          sim.finishSimulation()
+          win.makeKeyAndOrderFront(nil)
+          print("PASS snap, collapse, reopen at same position")
+        }
         try await dialogs(panel, theme + "floating")
         try await click(panel, "pin")
         try await waitFor("恢复置顶") { dealer.pinned == pinned }

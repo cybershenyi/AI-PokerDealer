@@ -374,8 +374,12 @@ dialog .fusion {
 .rail > * {
   flex-shrink: 0;
 }
+#pluginEntry:empty,
 #missingSettings:empty {
   display: none;
+}
+#pluginEntry button {
+  width: 100%;
 }
 .missingProviders {
   flex: none;
@@ -505,142 +509,304 @@ main.dealer {
 }
 .dealer section {
   flex: 1;
-  min-height: 426px;
+  min-height: 290px;
   display: grid;
-  grid-template-columns: 190px 1fr;
-  gap: 18px;
-  padding: 12px;
+  grid-template-columns: clamp(194px, 19vw, 236px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px;
+}
+.rail,
+.table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
 }
 .rail {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  min-width: 0;
   overflow: auto;
+  border-right: 1px solid var(--line);
+  padding-right: 12px;
+}
+.rail .tabs button {
+  padding-inline: 3px;
+}
+.rail .tabs:has([data-act^="ratio:"]) {
+  flex-wrap: wrap;
+}
+.rail [data-act^="ratio:"] {
+  flex-basis: 66px;
+}
+.table > .line {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.table > .line .tabs {
+  gap: 2px;
+}
+.table > .line .tabs button {
+  padding: 5px 10px;
+}
+.table [data-act="write"] {
+  padding-block: 5px;
 }
 .deck {
+  flex: 1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(188px, 1fr));
-  gap: 14px 22px;
-  padding: 3px 8px;
+  grid-template-rows: minmax(210px, 1fr);
+  gap: 12px;
+  padding: 4px;
   min-width: 0;
   min-height: 0;
+  overflow: auto;
 }
-.card {
-  height: 100%;
-  width: 100%;
-  max-width: 212px;
-  justify-self: center;
+.deck.n6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.deck:not(.n4) {
+  grid-template-rows: repeat(2, minmax(118px, 1fr));
+}
+.slot {
+  container-type: size;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  position: relative;
-  overflow: hidden;
-  border-radius: 11px;
-  background: #181b28;
-  color: white;
-  border: 1px solid #fff4;
-  box-shadow: 0 2px 5px #13151c26;
-}
-.portrait {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  top: 0;
-  left: 0;
-}
-.card.off {
-  padding: 0;
-  filter: saturate(0.7) brightness(0.85);
-}
-.card.vacant {
-  justify-content: center;
   align-items: center;
-  color: var(--dim);
-  background: var(--field);
-  border: 1px dashed var(--line);
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  gap: 6px;
 }
-.card.off:hover {
-  filter: none;
-  transform: translateY(-2px);
+.card {
+  position: relative;
+  aspect-ratio: 5 / 7;
+  width: min(100cqw, calc((100cqh - 36px) * 5 / 7), 292px);
+  flex: none;
+  border: none;
+  padding: 0;
+  border-radius: 7%;
+  background: transparent;
+  transition: translate 0.16s;
 }
-.card.off span,
-.card i {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(transparent, #000d);
-  color: #fff;
-  padding: 34px 0 10px;
-  font-weight: 600;
-  font-style: normal;
+button.card:hover:not(:disabled) {
+  background: transparent;
+  translate: 0 -3px;
 }
-.card.active {
-  padding: 10px;
-  isolation: isolate;
-  outline: 1px solid var(--edge);
-  outline-offset: 2px;
-}
-.active .portrait {
-  z-index: -2;
-  object-position: 50% 19%;
-}
-.active:before {
-  content: "";
+.turn,
+.portrait,
+.face,
+.ornament {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    #101324b8,
-    transparent 34%,
-    #10111aca 56%,
-    #161622 100%
-  );
-  z-index: -1;
-}
-.card button,
-.card select {
-  font-size: 12px;
-  padding: 3px 4px;
-  color: white;
-  background: #101423ba;
-  border-color: #ffffff40;
-}
-.card select {
   width: 100%;
-  margin: 5px 0;
+  height: 100%;
+  display: block;
+  pointer-events: none;
 }
-.card .on {
-  background: #f6f6ff;
-  color: #101324;
+.card.off .face,
+.card.active .portrait {
+  display: none;
 }
-.card .tabs {
-  gap: 3px;
+/* WKWebView snapshots can flatten 3D layers and paint both faces. Show only
+   one side at a time, exchanging them at the narrowest point of the turn. */
+@keyframes fold-card {
+  0% {
+    visibility: visible;
+    transform: rotate(0deg) scaleX(1);
+  }
+  50%,
+  100% {
+    visibility: hidden;
+    transform: rotate(-1.5deg) scaleX(0.01);
+  }
 }
-.card .line {
+@media (prefers-reduced-motion: no-preference) {
+  .card.turning .turn > .face,
+  .card.turning .turn > .portrait {
+    display: block;
+    animation: fold-card 340ms ease-in-out both;
+  }
+  .card.turning.active .face,
+  .card.turning.off .portrait {
+    animation-direction: reverse;
+  }
+}
+.portrait,
+.ornament {
+  object-fit: contain;
+}
+.portrait {
+  border-radius: 4%;
+  box-shadow: 0 3px 6px #08153030;
+}
+.face {
+  --paper: #edf4ff;
+  --night: #122446;
+  color: var(--night);
+}
+.face[data-frame="openai"],
+.face[data-frame="hunyuan"] {
+  --paper: #edf7f8;
+  --night: #172b34;
+}
+.face[data-frame="seed"],
+.face[data-frame="grok"] {
+  --paper: #fff2ee;
+  --night: #371d2a;
+}
+.face[data-frame="gemini"],
+.face[data-frame="kimi"],
+.face[data-frame="qwen"] {
+  --paper: #f6f1ff;
+  --night: #251a40;
+}
+.face[data-frame="flux"] {
+  --paper: #ebfaf3;
+  --night: #102f2c;
+}
+.face::before {
+  content: "";
+  position: absolute;
+  inset: 6%;
+  border-radius: 10%;
+  background: var(--paper);
+}
+.dark .face {
+  color: var(--paper);
+}
+.dark .face::before {
+  background: var(--night);
+}
+.face[data-frame="relay-C"] {
+  --paper: #faefff;
+  --night: #2b193b;
+}
+.face[data-frame="relay-C"]::before {
+  inset: 1% 1.5%;
+  border-radius: 3%;
+}
+.face[data-frame="qwen"] .faceInfo {
+  inset-inline: 21%;
+}
+.faceInfo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  inset: 20% 14% 16%;
+  gap: clamp(4px, 3cqh, 16px);
+  font-size: clamp(12px, 7cqw, 16px);
+  white-space: normal;
+  line-height: 1.3;
+}
+.faceInfo b,
+.faceModel {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.faceInfo b {
+  font-size: clamp(13px, 8cqw, 19px);
+}
+.faceModel {
+  font-size: clamp(12px, 6cqw, 14px);
+  opacity: 0.87;
+  -webkit-line-clamp: 3;
+}
+.cardResult {
+  max-height: 40%;
+  max-width: 100%;
+  object-fit: contain;
+  min-height: 0;
+}
+.cardSetup {
+  padding: 2px 5px;
+  height: 27px;
+  flex: none;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--dim);
+  background: transparent;
+  border-color: transparent;
   font-size: 12px;
 }
-.card .cardResult {
-  align-self: center;
-  min-height: 0;
-  height: 38%;
-  cursor: zoom-in;
+.slot:has(.active) .cardSetup {
+  color: var(--accent);
+  font-weight: 550;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .turn {
+    transition: none;
+  }
+}
+@container (max-height: 202px) {
+  .faceInfo {
+    gap: 3px;
+    font-size: 12px;
+  }
+  .faceInfo b {
+    font-size: 12px;
+  }
+  .faceModel,
+  .cardResult {
+    display: none;
+  }
 }
 .dealer aside {
   display: grid;
-  grid-template-columns: 27% 1fr 170px;
+  grid-template-columns: 27% minmax(0, 1fr) 184px;
+  align-items: center;
   gap: 14px;
   padding: 12px;
   flex: none;
+}
+.dealer aside > div {
+  min-width: 0;
 }
 .dealer .refs {
   margin-top: 7px;
 }
 .dealer textarea {
   height: 97px;
+}
+@media (max-height: 690px) {
+  .dealer section {
+    padding-block: 8px;
+  }
+  .dealer aside {
+    padding-block: 6px;
+  }
+  .dealer .refs {
+    min-height: 42px;
+    height: 46px;
+  }
+  .dealer .refs button {
+    height: 38px;
+  }
+  .dealer textarea {
+    height: 84px;
+  }
+  .dealer .rail {
+    gap: 6px;
+  }
+  .rail .source {
+    height: 74px;
+    min-height: 74px;
+  }
+  .table {
+    gap: 5px;
+  }
+}
+dialog [data-provider],
+dialog [data-model] {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
 }
 .stack {
   display: flex;
@@ -824,14 +990,20 @@ output:empty {
 }
 @media (max-width: 1000px) {
   .deck {
-    gap: 12px;
-  }
-  .dealer section {
-    grid-template-columns: 157px 1fr;
     gap: 8px;
   }
-  .card.active {
-    padding: 6px;
+  .dealer section {
+    gap: 10px;
+    padding: 10px;
+  }
+  .rail {
+    padding-right: 8px;
+  }
+  .table > .line {
+    gap: 5px;
+  }
+  .dealer aside {
+    grid-template-columns: 210px minmax(0, 1fr) 172px;
   }
   nav button {
     padding: 5px 7px;
@@ -889,22 +1061,6 @@ output:empty {
   width: 18px;
   height: 18px;
   margin-right: 3px;
-}
-.deck.n4 {
-  grid-template-rows: minmax(236px, 1fr);
-  align-items: center;
-}
-.deck.n4 .card {
-  max-height: 365px;
-}
-.deck.n6 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.deck {
-  overflow: auto;
-}
-.card select {
-  margin: 2px 0;
 }
 dialog select,
 dialog input {

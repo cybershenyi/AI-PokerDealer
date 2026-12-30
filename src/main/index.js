@@ -35,12 +35,31 @@ const bus =
     }
   });
 const bridge = new PhotoshopBridge(store, bus);
-const engine = new ProviderEngine(store, bus);
+const engine = new ProviderEngine(store, (e) => {
+  bus(e);
+  follow.check();
+});
 const windows = new Map();
 let capturePending = false,
   rail,
   mcp;
 
+const follow = require("./core/follow").create({
+  store,
+  bridge,
+  bus,
+  capture,
+  isBusy: () => capturePending || bridge.writing,
+  native: mac,
+});
+const plugin = require("./core/plugin").create({
+  native: mac,
+  store,
+  bridge,
+  follow,
+});
+ipcMain.handle("ui:follow", (_, action) => follow.act(action));
+ipcMain.handle("ui:plugin", (_, action, id) => plugin.act(action, id));
 const { safeStorage, screen, clipboard } = mac || require("electron");
 if (!mac) app.setPath("userData", ad.appSupportDir());
 const keyFile = (id) => {
@@ -57,7 +76,7 @@ store.getApiKey = async (id) =>
   fs.existsSync(keyFile(id))
     ? safeStorage.decryptString(fs.readFileSync(keyFile(id)))
     : "";
-function openWindow(view = "studio", float = false) {
+function openWindow(view = "dealer", float = false) {
   const id = float ? "float" : "main";
   const existing = windows.get(id);
   if (existing) {
@@ -78,7 +97,7 @@ function openWindow(view = "studio", float = false) {
   const width = Math.min(area.width, saved.width || (float ? 358 : 1180)),
     height = Math.min(area.height, saved.height || (float ? 790 : 820));
   const w = new BrowserWindow({
-    title: "AI发牌手 · 0.9.3 Beta 3",
+    title: "AI发牌手 · 0.9.4 Beta 4",
     width,
     height,
     x: Math.max(
@@ -147,10 +166,10 @@ function buildMenu() {
       { role: "editMenu" },
       {
         label: "工作区",
-        submenu: ["AI 图像工具", "AI 发牌手", "AI 创作台"].map((label, i) => ({
+        submenu: ["AI 发牌手", "AI 创作台", "AI 图像工具"].map((label, i) => ({
           label,
           accelerator: "CmdOrCtrl+" + (i + 1),
-          click: () => navigate(["tool", "dealer", "studio"][i]),
+          click: () => navigate(["dealer", "studio", "tool"][i]),
         })),
       },
       { role: "windowMenu" },
@@ -175,6 +194,7 @@ function handleStartupArgs(argv) {
 }
 ipcMain.handle("ui:layout", (_, mode) => {
   if (mac) return mac.layout(mode, store, bus);
+  if (mode === "collapse") windows.get("float")?.minimize();
   if (mode === "focus") navigate("tool");
   if (mode === "detach") {
     openWindow("tool", true);
@@ -199,15 +219,19 @@ ipcMain.handle("ui:mcp", (_, action) => {
     case "enable":
     case "disable":
       return mcp.toggle(action === "enable");
+    case "copy-chat":
+      return mcp.copy(true);
     case "copy":
       return mcp.copy();
     default:
       throw Error("未知的 MCP 设置");
   }
 });
-ipcMain.handle("ui:rail", (_, action) =>
-  rail ? rail.act(action) : { available: false },
-);
+ipcMain.handle("ui:rail", async (_, action) => {
+  const result = rail ? await rail.act(action) : { available: false };
+  if (["enable", "disable"].includes(action)) follow.flags();
+  return result;
+});
 let approving = false;
 async function approve(title, detail) {
   if (approving) return false;
@@ -229,7 +253,7 @@ async function approve(title, detail) {
     approving = false;
   }
 }
-async function capture() {
+async function capture(options = {}) {
   const ps = bridge.selectedPhotoshop();
   if (!ps) throw Error("没有找到 Photoshop");
   if (capturePending || bridge.writing)
@@ -242,8 +266,8 @@ async function capture() {
   );
   const reply = file + ".reply";
   try {
-    fs.writeFileSync(file, bridge.jsxSource(reply), { mode: 0o600 });
-    const result = await ad.triggerPhotoshopJsx(ps, file);
+    fs.writeFileSync(file, bridge.jsxSource(reply, options), { mode: 0o600 });
+    const result = await ad.triggerPhotoshopJsx(ps, file, options.background);
     if (!result.ok) throw Error("未能唤起 Photoshop");
     for (let i = 0; i < 300; i++) {
       if (fs.existsSync(reply)) {
@@ -252,8 +276,16 @@ async function capture() {
           .replace(/^\uFEFF/, "")
           .trim();
         if (token.startsWith("ERROR ")) throw Error(token.slice(6, 200));
+        if (token === "DOC_CHANGED" || token === "NO_SELECTION")
+          throw Error("文档或选区已改变，请等待同步");
         const result = bridge.consumeHandoff(token);
         if (!result.ok) throw Error(result.reason);
+        if (mac) {
+          const pid = (await mac.psApps())[ps.appPath];
+          if (!pid) throw Error("Photoshop 已关闭");
+          result.target.psSession = pid;
+          store.save();
+        }
         bus({ type: "handoff", result });
         return store.state.host;
       }
@@ -266,7 +298,7 @@ async function capture() {
   }
 }
 ipcMain.handle("ui:capture", async () => {
-  await capture();
+  await capture({ keepSelectionCopy: store.get("settings.copy") !== false });
   return true;
 });
 ipcMain.handle("ui:paste", async () => {
@@ -324,7 +356,22 @@ function startServer() {
   mcp = require("./mcpServer").start({ store, ...api, bus });
 }
 if (mac) {
-  rail = mac.start({ store, engine, bridge, bus });
+  rail = mac.start({ store, engine, bridge, bus, follow });
+  const prior = store.state.host;
+  if (prior)
+    mac
+      .psApps()
+      .then((running) => {
+        if (
+          store.state.host === prior &&
+          (!prior.psSession ||
+            running[bridge.selectedPhotoshop()?.appPath] !== prior.psSession)
+        ) {
+          store.set("host", null);
+          bus({ type: "handoff", result: { ok: true, target: null } });
+        }
+      })
+      .catch(() => {});
   startServer();
 } else if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -338,7 +385,7 @@ else {
       app.getLoginItemSettings().wasOpenedAtLogin;
     if (!login) handleStartupArgs(process.argv);
     app.on("activate", () => {
-      if (!windows.size && !approving) openWindow("studio");
+      if (!windows.size && !approving) openWindow("dealer");
     });
   });
   app.on("window-all-closed", () => {
@@ -508,7 +555,11 @@ function submit(specs) {
   engine.enqueue(tasks);
   return tasks;
 }
-ipcMain.handle("tasks:submit", (_, specs) => submit(specs));
+ipcMain.handle("tasks:submit", (_, specs) => {
+  const tasks = submit(specs);
+  follow.watch(tasks);
+  return tasks;
+});
 ipcMain.handle("tasks:stop", (_, id) => engine.stop(id));
 ipcMain.handle("tasks:stopBatch", (_, id) => engine.stopBatch(id));
 ipcMain.handle("tasks:retry", (_, id) => {

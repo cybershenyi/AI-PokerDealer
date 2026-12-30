@@ -75,7 +75,11 @@ async function pack() {
   console.log("离线画布已就绪");
   const files = fs
     .readdirSync(art)
-    .filter((name) => name.endsWith("-junior.webp"))
+    .filter(
+      (name) =>
+        name.endsWith("-junior.webp") ||
+        (name.startsWith("front-") && name.endsWith(".webp")),
+    )
     .sort();
   if (!files.length) throw Error("未找到角色素材");
   let original = 0,

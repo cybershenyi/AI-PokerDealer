@@ -4,8 +4,8 @@ const $ = (s) => document.querySelector(s),
   qs = new URLSearchParams(window.dealerRoute || location.search),
   floating = qs.get("float") === "true";
 const views = {
-  studio: ["AI 创作台", "ai-studio"],
   dealer: ["AI 发牌手", "poker-dealer"],
+  studio: ["AI 创作台", "ai-studio"],
   tool: ["AI 图像工具", "ai-image-generation"],
 };
 const esc = (x) =>
@@ -18,6 +18,9 @@ const btn = (act, title, cls = "", disabled = false) =>
   `<button data-act="${esc(act)}" class="${cls}" ${disabled ? "disabled" : ""}>${title}</button>`;
 const art = (p, i) =>
   p.icon ||
+  { plan: "original-seed", flux: "flux", hunyuan: "hunyuan", hiapi: "relay" }[
+    p.id
+  ] ||
   (["openai", "seed", "qwen", "gemini", "grok"].includes(p?.protocol)
     ? p.protocol
     : ["flux", "grok", "deepseek", "kimi"][i % 4]);
@@ -40,7 +43,7 @@ const tabs = (action, values, active) =>
     .map((v, i) => btn(action + ":" + i, esc(v), active === i ? "on" : ""))
     .join("") +
   "</div>";
-let view = qs.get("view") || "studio",
+let view = qs.get("view") || "dealer",
   S,
   P,
   D,
@@ -242,12 +245,19 @@ function instructions() {
   return `<div class="line"><b>提示词</b>${btn("library", "常用提示词", "push flat")}</div><textarea id="prompt" placeholder="${D.op === 0 ? "留空时自动移除选区内容并补全背景" : D.op === 2 ? "描述画面、主体、光线和构图…" : "描述希望修改的内容…"}">${esc(D.prompt)}</textarea>`;
 }
 function deal() {
+  const count = amount();
   return btn(
     "submit",
-    "提交生成" + " · " + amount() + " 张",
+    busy
+      ? "提交中…"
+      : (view === "dealer" ? "发牌" : "提交") + " · 付费生成 " + count + " 张",
     "primary",
-    !amount() || busy,
+    !count || busy,
   );
+}
+function updateDeal() {
+  const button = $('main [data-act="submit"]');
+  if (button) button.outerHTML = deal();
 }
 function ratios() {
   return operation() === "create"
@@ -323,39 +333,89 @@ function result() {
  ${strip()}</section>`;
 }
 function sidebar() {
-  return `<aside>${view === "tool" ? `<div class="line"><strong>AI 图像工具</strong>${btn(floating ? "dock" : "detach", floating ? "收回主窗" : "↗ 拆出面板", "push")}</div>` : ""}
+  return `<aside>${view === "tool" ? `<div class="line"><strong>AI 图像工具</strong>${btn(floating ? "dock" : "detach", floating ? "收回主窗" : "↗ 拆出面板", "push")}${floating ? btn("collapse", "收起", "flat") : ""}</div>` : ""}
  ${tabs("op", ["移除", "编辑", "创建"], D.op)}
  ${D.op !== 2 ? source() : fusionControls(true)}
  ${models()}${instructions()}${refs()}${ratios()}
  <div class="line"><b>每个模型</b><div class="grow">${tabs("count", ["1", "2", "3", "4"], D.count - 1)}</div></div>
  ${deal()}${floating ? strip() + write() : ""}</aside>`;
 }
-function card(s, i) {
-  const p = byId(s.provider),
-    id = art(p, i);
-  const pic = `<img class="portrait" src="art/${id}-junior.webp">`;
-  if (!p.keySource && !s.on)
-    return btn(
-      "seat:" + i,
-      readyProviders().length ? "＋ 启用席位" : "＋ 配置 API",
-      "card vacant",
-    );
-  if (!s.on)
-    return btn("seat:" + i, pic + `<span>＋ ${esc(p.name)}</span>`, "card off");
-  const t = S.tasks.findLast(
+function seatTask(s, i) {
+  return S.tasks.findLast(
     (t) =>
       t.originWindow === "dealer" &&
       t.seat === i &&
-      t.providerId === p.id &&
+      t.providerId === s.provider &&
+      t.modelId === s.model &&
       t.batchId === D.batch,
   );
-  const g = items().find(
-    (g) => g.batchId === D.batch && g.seat === i && g.providerId === p.id,
+}
+function card(s, i) {
+  const p = byId(s.provider);
+  const id = art(p, i);
+  const frame =
+    id === "original-seed" ? "seed" : id === "relay" ? "relay-C" : id;
+  const t = seatTask(s, i);
+  const result = t && items().find((g) => g.taskId === t.id);
+  const title = esc(p.name + " · " + s.model + " × " + s.count);
+  return `<div class="slot">
+    <button class="card ${s.on ? "active" : "off"}" data-act="seat:${i}" aria-label="翻牌 · ${title}" aria-pressed="${!!s.on}" title="${title}">
+      <span class="turn" aria-hidden="true">
+        <img class="portrait" src="art/${id}-junior.webp" alt="" draggable="false">
+        <span class="face" data-frame="${frame}">
+          <img class="ornament" src="art/front-${frame}.webp" alt="" draggable="false">
+          <span class="faceInfo">
+            <b>✓ ${esc(p.name)}</b>
+            ${result ? picture(result.id, "cardResult") : ""}
+            <span class="faceModel">${esc(s.model)}</span>
+            <span>${s.count} 张${!p.keySource ? " · 未配置" : t ? " · " + statuses[t.status] : ""}</span>
+          </span>
+        </span>
+      </span>
+    </button>
+    <button data-act="seat-settings:${i}" class="cardSetup" aria-haspopup="dialog" title="调整厂商、模型和张数">
+      <span class="clip">${esc(p.name)}</span> · ${s.count} 张 <span aria-hidden="true">⌄</span>
+    </button>
+  </div>`;
+}
+function seatSettings(i) {
+  const s = D.seats[i];
+  const p = byId(s.provider);
+  const last = seatTask(s, i);
+  const result = last && items().find((g) => g.taskId === last.id);
+  show(
+    "seat-settings",
+    "第 " + (i + 1) + " 席 · " + esc(p.name),
+    `<label>厂商<select data-provider="${i}">${options(p.id)}</select></label>
+     <label>模型${modelChoice(p, s.model, i)}</label>
+     <b>生成张数</b>${tabs("cards:" + i, ["1", "2", "3", "4"], s.count - 1)}
+     ${result ? btn("seat-result:" + result.id, "查看本席候选图") : ""}
+     ${last && running(last) ? btn("stop:" + last.id, "停止当前任务") : ""}
+     ${p.keySource ? "" : btn("settings:" + P.indexOf(p), "配置 API")}
+     <small>${s.on ? "正面朝上，本席参与生成。" : "背面朝上，翻到正面后才参与生成。"}</small>`,
   );
-  return `<article class="card active" style="--edge:${["#68bcac", "#b796f5", "#efac88", "#81a0e7"][i % 4]}">${pic}<div class="line"><b class="clip">0${i + 1}　${esc(p.name)}</b>${btn("seat:" + i, "×", "push")}</div>
- ${g ? picture(g.id, "cardResult") : ""}
- <div><div class="line">${p.keySource ? btn("tasks", t ? statuses[t.status] : "就绪", "flat") : btn("settings:" + P.indexOf(p), "配置 API")}${t && running(t) ? btn("stop:" + t.id, "停止", "push") : ""}</div>
- <select aria-label="席位 ${i + 1} 厂商" data-provider="${i}">${options(p.id)}</select>${modelChoice(p, s.model, i)}${tabs("cards:" + i, ["1", "2", "3", "4"], s.count - 1)}</div></article>`;
+}
+function flipSeat(i) {
+  const s = D.seats[i];
+  s.on = !s.on;
+  save();
+  // Keep the actual button in place so simultaneous flips and keyboard focus survive.
+  const card = $(`[data-act="seat:${i}"]`);
+  if (card.classList.contains("turning")) {
+    card.classList.remove("turning");
+    void card.offsetWidth;
+  }
+  card.classList.toggle("active", s.on);
+  card.classList.toggle("off", !s.on);
+  card.setAttribute("aria-pressed", String(s.on));
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    card.classList.add("turning");
+    card.onanimationend = () => card.classList.remove("turning");
+  }
+  $("#seatCount").textContent = enabled().length;
+  const missing = $(".rail .missingProviders");
+  if (missing) missing.outerHTML = missingProviders();
+  updateDeal();
 }
 function options(curr) {
   return P.map((p, i) =>
@@ -365,12 +425,30 @@ function options(curr) {
   ).join("");
 }
 function dealer() {
-  return `<section><div class="rail"><div class="line"><strong>共享输入</strong>${btn("settings", "API 配置", "push flat")}</div>${tabs("op", ["移除", "编辑", "创建"], D.op)}${D.op !== 2 ? source() : fusionControls(true) + ratios()}<hr><b>牌桌 · ${enabled().length} / ${D.slots} 席</b>${tabs("slots", ["4", "6", "8"], (D.slots - 4) / 2)}${missingProviders()}<small>点击牌面启用席位，每席独立设置模型和张数。</small>${btn("results", "候选图 · " + items().length)}${write()}</div><div class="deck n${D.slots}">${D.seats.slice(0, D.slots).map(card).join("")}</div></section>
- <aside>${refs()}<textarea id="prompt" placeholder="所有席位共用同一段提示词…">${esc(D.prompt)}</textarea><div class="stack">${btn("library", "常用提示词")}${deal()}</div></aside>`;
+  return `<section>
+    <div class="rail">
+      <div class="line"><strong>共享输入</strong>${btn("settings", "API 配置", "push flat")}</div>
+      ${tabs("op", ["移除", "编辑", "创建"], D.op)}
+      ${D.op !== 2 ? source() : fusionControls(true) + ratios()}
+      ${missingProviders()}
+    </div>
+    <div class="table">
+      <div class="line">
+        ${tabs("slots", ["4 席", "6 席", "8 席"], (D.slots - 4) / 2)}
+        <small>点击翻牌，正面参与生成</small>
+        ${btn("results", "候选图 · " + items().length, "push flat")}${write()}
+      </div>
+      <div class="deck n${D.slots}">${D.seats.slice(0, D.slots).map(card).join("")}</div>
+    </div>
+  </section>
+  <aside>${refs()}<textarea id="prompt" placeholder="所有席位共用同一段提示词…">${esc(D.prompt)}</textarea>
+    <div class="stack"><div class="line"><b>已选 <span id="seatCount">${enabled().length}</span> 席</b>${btn("library", "常用提示词", "push flat")}</div>${deal()}</div>
+  </aside>`;
 }
 const connections = {
   mcp: { read: AI.mcp, render: mcpControls },
   rail: { read: AI.rail, render: railControls },
+  follow: { read: AI.follow, render: followControls },
 };
 function mcpStatus() {
   const state = connections.mcp.state;
@@ -397,7 +475,7 @@ function toggle(act, title, checked) {
 }
 function mcpControls(s) {
   const count = Number(s.clients);
-  return `<small>云端生成按服务商标准计费。每次提交付费任务或写回 Photoshop 前，都会请你确认。</small>
+  return `<small>通过 MCP 提交付费任务或写回 Photoshop 前，都会请你确认。</small>
   <div class="connectionBox">
     ${toggle(s.enabled ? "mcp:disable" : "mcp:enable", "启用 MCP 服务", s.enabled)}
     <div class="line" role="status">${mcpIndicator()}${s.enabled && s.connected && count > 0 ? `<small>· ${count} 个客户端</small>` : ""}${btn("mcp:status", "刷新状态", "push flat")}</div>
@@ -405,7 +483,8 @@ function mcpControls(s) {
   </div>
   <div class="connectionBox">
     <div class="line"><b>Codex</b><small class="push">${s.configured ? "已配置" : "未配置"}</small></div>
-    ${btn("mcp:configure", s.configured ? "重新检查 Codex 配置" : "一键配置 Codex", s.configured ? "" : "primary")}
+    ${btn("mcp:copy-chat", "一键复制到新对话", "primary")}
+    ${btn("mcp:configure", s.configured ? "重新检查 Codex 配置" : "一键配置 Codex")}
     ${s.configured && s.enabled && !s.connected ? "<small>若尚未连接，请重新打开 Codex。</small>" : ""}
     ${btn("mcp:copy", "复制其他客户端配置")}
     ${s.enabled ? "" : "<small>配置 Codex 或复制配置时会自动启用 MCP 服务。</small>"}
@@ -416,11 +495,110 @@ function railControls(s) {
     return "<small>安装 Mac 版后可启用 Photoshop 右侧图标。</small>";
   return `<div class="connectionBox">
     ${toggle(s.enabled ? "rail:disable" : "rail:enable", "显示 Photoshop 右侧图标", s.enabled)}
-    <small>图标自动跟随 Photoshop 窗口。单击展开或收起 AI 图像工具，拖动可调整位置。</small>
+    <small>安装联动插件后，开启右侧图标也会让 AI 发牌手随 Photoshop 启动。单击图标可展开或收起工具，拖动可调整位置。</small>
     ${btn("rail:reset", "恢复默认位置", "", !s.enabled)}
     <hr>
-    ${toggle(s.login ? "rail:login-off" : "rail:login-on", "登录时在后台启动 AI 发牌手", s.login)}
+    ${toggle(s.login ? "rail:login-off" : "rail:login-on", "登录 Mac 时在后台启动 AI 发牌手", s.login)}
   </div>`;
+}
+function followControls(s) {
+  return `<div class="connectionBox">
+    ${toggle(s.enabled ? "follow:off" : "follow:on", "自动获取 Photoshop 选区", s.enabled)}
+    ${toggle(s.copy ? "follow:copy-off" : "follow:copy-on", "为选区新建副本文档", s.copy)}
+    ${toggle(s.write ? "follow:write-off" : "follow:write-on", "生成后自动写回为智能对象", s.write)}
+    ${s.busy ? "<small>正在获取选区…</small>" : ""}
+  </div>`;
+}
+let pluginState,
+  pluginVersion,
+  pluginBusy = false;
+function pluginEntry() {
+  if (!pluginState?.available) return "";
+  const status = pluginState.restartRequired
+    ? "等待重启"
+    : pluginState.installed
+      ? "已安装"
+      : "未安装";
+  return btn("plugin:show", "Photoshop 联动插件 · " + status);
+}
+function pluginSetup() {
+  const { versions = [], installed, restartRequired, message } = pluginState;
+  const ps = versions.find((item) => item.id === pluginVersion);
+  const status = restartRequired ? "等待重启" : installed ? "已安装" : "未安装";
+  const list = versions
+    .map(
+      (item, i) =>
+        `<option value="${i}" ${ps === item ? "selected" : ""}>${esc(item.name)} · ${esc(item.version)}${item.running ? " · 运行中" : ""}</option>`,
+    )
+    .join("");
+  show(
+    "plugin",
+    "Photoshop 联动插件",
+    `
+    <div class="connectionBox">
+      <div class="line"><b>Photoshop 版本</b><span class="push">${status}</span></div>
+      ${ps ? `<select id="pluginVersion" aria-label="Photoshop 版本">${list}</select>` : "<small>未检测到 Photoshop。安装后可重新检测。</small>"}
+      <span>文件 → 自动 → AI 发牌手 · 牌桌 / 图像工具</span>
+      <small>授权安装后，插件会在「脚本事件管理器」中注册启动和选区事件。开启「显示 Photoshop 右侧图标」即可随 Photoshop 启动。</small>
+      ${message ? `<span role="status">${esc(message)}</span>` : ""}
+      ${ps?.running && restartRequired ? "<small>重启时 Photoshop 会提示保存未保存的文档。</small>" : ""}
+      <div class="line">
+        ${ps ? btn("plugin:install", installed ? "修复插件" : "安装插件", restartRequired ? "" : "primary") : ""}
+        ${ps?.running && restartRequired ? btn("plugin:restart", "重启 Photoshop", "primary") : ""}
+        ${btn("plugin:status", "重新检测", "flat")}
+      </div>
+    </div>
+    <div class="connectionBox">
+      <b>可选停靠面板</b>
+      <small>通过 Creative Cloud Desktop 打开 CCX 安装包，在 Photoshop 内停靠面板。</small>
+      ${btn("plugin:uxp", "打开停靠版安装包", "", !ps)}
+    </div>
+    <div class="line"><b>云端 API</b><small>已配置 ${readyProviders().length} 家</small>${btn("settings", "API 配置", "push flat")}</div>
+    ${installed && !restartRequired ? "" : btn("plugin:later", "稍后", "flat")}
+  `,
+  );
+}
+async function pluginAction(command, startup = false) {
+  if (pluginBusy || !AI.plugin) return;
+  if (command === "show") {
+    if (pluginState?.available) pluginSetup();
+    command = "status";
+  }
+  pluginBusy = true;
+  const controls =
+    drawer === "plugin"
+      ? modal.querySelectorAll(
+          'button:enabled:not([data-act="close"]),select:enabled',
+        )
+      : [];
+  if (drawer === "plugin") {
+    for (const control of controls) control.disabled = true;
+    if (command !== "status") $("#alert").textContent = "正在处理…";
+  }
+  try {
+    const state = await AI.plugin(command, pluginVersion || "");
+    if (!state?.available) return;
+    pluginState = state;
+    const versions = state.versions || [];
+    if (!versions.some((item) => item.id === pluginVersion))
+      pluginVersion = (versions.find((item) => item.running) || versions[0])
+        ?.id;
+    if (drawer === "settings" && $("#pluginEntry"))
+      $("#pluginEntry").innerHTML = pluginEntry();
+    if (command === "later") {
+      if (drawer === "plugin") close();
+    } else if (
+      drawer === "plugin" ||
+      (startup && state.showSetup && !modal.open)
+    ) {
+      pluginSetup();
+    }
+  } catch (error) {
+    if (!startup) notice(error.message);
+  } finally {
+    pluginBusy = false;
+    for (const control of controls) control.disabled = false;
+  }
 }
 function showConnection(kind) {
   const c = connections[kind];
@@ -464,6 +642,7 @@ async function connection(kind, cmd = "status") {
       const message = {
         configure: "已确认 Codex 配置。",
         copy: "已复制配置，可粘贴到其他客户端的 MCP 设置中。",
+        "copy-chat": "已复制，可粘贴到 Codex 新对话",
         reset: "图标已恢复到默认位置。",
       }[cmd];
       if (message) notice(message);
@@ -513,8 +692,8 @@ function render() {
             ),
           )
           .join("")}</nav>`) +
-    btn("settings", floating ? "设置" : "云端计费", "flat push") +
-    btn("tasks", "任务 " + count) +
+    (floating ? btn("settings", "设置", "flat push") : "") +
+    btn("tasks", "任务 " + count, floating ? "" : "push") +
     mcpButton() +
     btn("theme", S.settings.theme === "dark" ? "浅色" : "深色", "flat") +
     (floating ? "" : btn("settings", "设置"));
@@ -594,6 +773,7 @@ async function settings(i = P.findIndex((p) => p.keySource), warning = "") {
     "settings",
     "设置",
     `${warning ? `<small role="alert">${esc(warning)}</small>` : ""}
+ <div id="pluginEntry">${pluginEntry()}</div>
  <div class="line"><b>厂商 · ${P.length}</b>${btn("reload", "从 PCS 刷新", "push")}${btn("new", "＋ 新增接口")}</div>
  <select id="service">${options(p.id)}</select><small>${esc(p.baseUrl)}</small>
  <div id="missingSettings">${missingProviders("settings")}</div>
@@ -603,10 +783,13 @@ async function settings(i = P.findIndex((p) => p.keySource), warning = "") {
  <input id="key" type="password" autocomplete="off" placeholder="${keyPlaceholder(has)}">
  <div class="line">${btn("key:" + i, "保存密钥", "primary")}${btn("clear:" + i, "移除独立密钥", "", has !== "own")}</div>
  <small>密钥仅在本机使用。刷新会同步 PCS 的厂商和模型，保留手填配置。生成按服务商标准计费。</small><hr>
- <fieldset id="railControls" class="stack" aria-label="Photoshop 联动"></fieldset>`,
+ <b>Photoshop 联动</b>
+ <fieldset id="followControls" class="stack" aria-label="选区与写回"></fieldset>
+ <fieldset id="railControls" class="stack" aria-label="悬浮入口与启动"></fieldset>`,
   );
   showConnection("rail");
-  return connection("rail");
+  showConnection("follow");
+  return Promise.all([connection("rail"), connection("follow")]);
 }
 function pickBatch(batch) {
   const list = items().filter((g) => g.batchId === batch);
@@ -628,54 +811,80 @@ async function submit() {
     D.prompt.trim() ||
     (D.op === 0 ? "移除选区中的主体并自然补全背景，保持光影和纹理一致。" : "");
   if (!prompt) return notice("请先输入提示词");
-  if (operation() === "edit" && !S.host)
-    return notice("请先从 Photoshop 取图，或切换到创建");
-  const specs = selectedModels().map((s) => ({
-    originWindow: view,
-    batchName: views[view][0] + " · " + new Date().toLocaleTimeString(),
-    seat: s.i,
-    operation: operation(),
-    snapshot: operation() === "edit" ? S.host : null,
-    maskRequired: operation() === "edit" && !!S.host?.hasSelection,
-    refs: D.refs,
-    providerId: s.provider,
-    modelId: s.model,
-    count: view === "dealer" ? s.count : D.count,
-    prompt:
-      D.op === 0 && D.prompt.trim() ? "移除并补全背景：" + prompt : prompt,
-    size: ["1024x1024", "1536x1024", "1024x1536"][D.ratio],
-  }));
-  const run = async () => {
-    busy = true;
-    try {
-      const [t] = await AI.submit(specs);
-      if (view === t.originWindow) {
-        D.batch = t.batchId;
-        save();
-        selection = [];
-        page = 0;
+  // Block repeat clicks before the first asynchronous credential or selection check.
+  busy = true;
+  updateDeal();
+  const original = D;
+  const signature = () =>
+    JSON.stringify([
+      view,
+      D.op,
+      D.prompt,
+      D.refs,
+      D.ratio,
+      D.count,
+      selectedModels(),
+    ]);
+  const submitted = signature();
+  let sent = false;
+  try {
+    const models = selectedModels();
+    for (const id of new Set(models.map((s) => s.provider))) {
+      if (!(await AI.hasKey(id))) {
+        const name = byId(id)?.name || "该厂商";
+        keyReads.delete(id);
+        await sync();
+        return settings(
+          P.findIndex((item) => item.id === id),
+          name + " 缺少密钥，本批未提交。",
+        );
       }
-      notice("已加入任务队列");
-    } finally {
+    }
+    let snapshot = null;
+    if (operation() === "edit") {
+      if (!(await fusionSave)) return notice("请重新调整融合设置后再提交。");
+      const state = await AI.follow("refresh");
+      if (state.error) return notice(state.error);
+      snapshot = state.host;
+      if (!snapshot) return notice("请先从 Photoshop 取图，或切换到创建");
+    }
+    if (D !== original || signature() !== submitted)
+      return notice("输入或选牌已改变，本次未提交。");
+    const batchName = views[view][0] + " · " + new Date().toLocaleTimeString();
+    const specs = models.map((s) => ({
+      originWindow: view,
+      batchName,
+      seat: s.i,
+      operation: operation(),
+      snapshot,
+      maskRequired: !!snapshot?.hasSelection,
+      refs: D.refs,
+      providerId: s.provider,
+      modelId: s.model,
+      count: view === "dealer" ? s.count : D.count,
+      prompt:
+        D.op === 0 && D.prompt.trim() ? "移除并补全背景：" + prompt : prompt,
+      size: ["1024x1024", "1536x1024", "1024x1536"][D.ratio],
+    }));
+    sent = true;
+    const [t] = await AI.submit(specs);
+    if (D === original) {
+      D.batch = t.batchId;
+      save();
+      selection = [];
+      page = 0;
+    }
+    notice("已加入任务队列");
+    await sync();
+  } finally {
+    // A quick local enqueue can finish between the two clicks of a double-click.
+    const unlock = () => {
       busy = false;
-      await sync();
-    }
-  };
-
-  for (const id of new Set(specs.map((t) => t.providerId)))
-    if (!(await AI.hasKey(id))) {
-      const p = byId(id);
-      keyReads.delete(id);
-      await sync();
-      return settings(
-        P.findIndex((item) => item.id === id),
-        (p?.name || "该厂商") + " 缺少密钥，本批未提交。",
-      );
-    }
-  confirmAction(
-    `将向 ${specs.map((s) => esc(byId(s.providerId).name + " (" + new URL(byId(s.providerId).baseUrl).hostname + ") · " + s.modelId) + " × " + s.count).join("、")} 提交提示词、${specs[0].snapshot ? info() + " 的像素及选区信息、" : ""}${D.refs.length} 张参考图。共 ${amount()} 张，按服务商标准计费。`,
-    run,
-  );
+      updateDeal();
+    };
+    if (sent) setTimeout(unlock, 650);
+    else unlock();
+  }
 }
 async function action(key) {
   const [k, v, n] = key.split(":"),
@@ -696,6 +905,7 @@ async function action(key) {
       render();
       return;
     case "pin":
+    case "collapse":
     case "dock":
     case "detach":
       return AI.layout(k);
@@ -719,18 +929,20 @@ async function action(key) {
       break;
     case "slots":
       D.slots = 4 + i * 2;
+      for (const seat of D.seats.slice(D.slots)) seat.on = false;
       break;
+    case "seat-settings":
+      return seatSettings(i);
+    case "seat-result":
+      focusId = v;
+      selection = [v];
+      return results();
     case "cards":
       D.seats[i].count = Number(n) + 1;
+      seatSettings(i);
       break;
     case "seat":
-      if (!D.seats[i].on && !byId(D.seats[i].provider).keySource) {
-        const p = readyProviders()[0];
-        if (!p) return settings();
-        Object.assign(D.seats[i], { provider: p.id, model: p.models[0].id });
-      }
-      D.seats[i].on = !D.seats[i].on;
-      break;
+      return flipSeat(i);
     case "import":
     case "paste": {
       const added = await (k === "import" ? AI.importFile() : AI.paste());
@@ -878,7 +1090,10 @@ async function action(key) {
       }
       return connection(k, v);
     case "rail":
+    case "follow":
       return connection(k, v);
+    case "plugin":
+      return pluginAction(v);
     case "reload":
       await AI.reload();
       await sync({ type: "models" });
@@ -979,6 +1194,10 @@ document.onchange = (e) => {
     return;
   }
   if (el.id === "service") return settings(Number(el.value));
+  if (el.id === "pluginVersion") {
+    pluginVersion = pluginState.versions[Number(el.value)].id;
+    return pluginAction("status");
+  }
   if (el.id === "pick") return ($("#customId").value = el.value);
   if (el.dataset.provider !== undefined) {
     const p = P[Number(el.value)],
@@ -990,6 +1209,8 @@ document.onchange = (e) => {
   else if (el.dataset.seat !== undefined)
     D.seats[el.dataset.seat].on = el.checked;
   else return;
+  if (drawer === "seat-settings")
+    seatSettings(Number(el.dataset.provider ?? el.dataset.model));
   save();
   render();
 };
@@ -1039,16 +1260,13 @@ async function sync(event = {}) {
   }
   if (old && old.host?.token !== S.host?.token) {
     selection = [];
-    if (view === "tool") {
-      D.op = 1;
-      save();
-    }
   }
   if (old && old.gallery[0]?.id !== S.gallery[0]?.id && !selection.length) {
     page = 0;
     focusId = S.gallery[0]?.id;
   }
   render();
+  if (!old) pluginAction("status", !floating);
   if (event.type === "credentials") refreshKeyControls();
   if (event.type === "task-error") notice(event.error);
   if (event.type === "handoff" && !event.result.ok) notice(event.result.reason);
@@ -1061,6 +1279,11 @@ AI.onEvent((e) => {
     });
   }
   if (e.type === "mcp" || e.type === "rail") return connection(e.type);
+  if (e.type === "auto-result") return notice(e.message);
+  if (e.type === "follow") {
+    if (drawer === "settings") connection("follow");
+    return sync(e);
+  }
   if (e.type === "route" && !floating) {
     close();
     view = e.view;
@@ -1069,7 +1292,10 @@ AI.onEvent((e) => {
   sync(e);
 });
 window.addEventListener("focus", () => {
-  if (drawer === "settings") connection("rail");
+  if (drawer === "settings") {
+    connection("rail");
+    connection("follow");
+  }
 });
 sync();
 connection("mcp");

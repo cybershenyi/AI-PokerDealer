@@ -21,8 +21,8 @@ private struct RailLayout: Equatable {
   }
 
   func icon(_ offset: CGPoint?) -> CGRect {
-    let right = offset?.x ?? min(371, host.width * 0.34)
-    let down = offset.map { $0.y * host.height } ?? 218
+    let right = offset?.x ?? min(283, host.width * 0.34)
+    let down = offset.map { $0.y * host.height } ?? 174
     let p = center(CGPoint(x: host.maxX - right, y: host.maxY - down))
     return CGRect(x: p.x - railSide / 2, y: p.y - railSide / 2, width: railSide, height: railSide)
   }
@@ -150,6 +150,11 @@ private final class RailButton: NSView {
 
 @MainActor
 final class Rail {
+  private static let toolKey = "PhotoshopRail.tool"
+  private var toolAnchor: CGPoint?
+  private var placedFrame: CGRect?
+  private var moving = false
+  private var moveCheck: DispatchWorkItem?
   private static let positionKey = "PhotoshopRail.position"
   private let showTool: () -> NSWindow
   private let button = RailButton()
@@ -160,6 +165,7 @@ final class Rail {
   private var fittedSize = CGSize.zero
   private var enabled = false
   private var photoshop: NSRunningApplication?
+  private var recovery: DispatchSourceTimer?
   private var timer: DispatchSourceTimer?
   private var layout: RailLayout?
   private var offset: CGPoint?
@@ -182,6 +188,11 @@ final class Rail {
     {
       offset = CGPoint(x: x, y: y)
     }
+    if let saved = UserDefaults.standard.dictionary(forKey: Self.toolKey),
+      let x = saved["x"] as? Double, let y = saved["y"] as? Double, x.isFinite, y.isFinite
+    {
+      toolAnchor = CGPoint(x: x, y: y)
+    }
     button.rail = self
   }
 
@@ -193,12 +204,22 @@ final class Rail {
       for event in [
         NSWorkspace.didActivateApplicationNotification,
         NSWorkspace.activeSpaceDidChangeNotification,
+        NSWorkspace.didLaunchApplicationNotification,
+        NSWorkspace.didTerminateApplicationNotification,
+        NSWorkspace.didUnhideApplicationNotification,
       ] {
         center.addObserver(
           self, selector: #selector(workspaceChanged(_:)), name: event, object: nil)
       }
+      let heartbeat = DispatchSource.makeTimerSource(queue: .main)
+      heartbeat.schedule(deadline: .now() + 1, repeating: 1.5, leeway: .milliseconds(200))
+      heartbeat.setEventHandler { [weak self] in if self?.timer == nil { self?.update() } }
+      heartbeat.resume()
+      recovery = heartbeat
       update()
     } else {
+      recovery?.cancel()
+      recovery = nil
       center.removeObserver(self)
       stopFollowing()
       tool?.close()
@@ -207,6 +228,8 @@ final class Rail {
   }
 
   func reset() {
+    toolAnchor = nil
+    UserDefaults.standard.removeObject(forKey: Self.toolKey)
     offset = nil
     drag = nil
     UserDefaults.standard.removeObject(forKey: Self.positionKey)
@@ -216,6 +239,9 @@ final class Rail {
   func isLinked(_ window: NSWindow) -> Bool { tool === window }
 
   func unlink() {
+    placedFrame = nil
+    moving = false
+    moveCheck?.cancel()
     if let original, let tool {
       tool.level = original.level
       tool.collectionBehavior = original.behavior
@@ -225,6 +251,14 @@ final class Rail {
     expanded = false
   }
 
+  func collapse(_ win: NSWindow) {
+    if isLinked(win), expanded, layout != nil {
+      expanded = false
+      win.orderOut(nil)
+    } else {
+      win.miniaturize(nil)
+    }
+  }
   func reveal() {
     guard let tool else { return }
     expanded = true
@@ -268,7 +302,7 @@ final class Rail {
       timer = source
     }
     let current = RailLayout.current(pid: photoshop.processIdentifier)
-    guard current != layout else { return }
+    guard current != layout || (current != nil && !panel.isVisible) else { return }
     if let current {
       layout = current
       follow()
@@ -299,12 +333,118 @@ final class Rail {
     if !panel.isVisible { panel.orderFrontRegardless() }
     guard let tool, expanded, !tool.isMiniaturized else { return }
     if tool.frame.size != fittedSize { requestedSize = tool.frame.size }
-    let frame = layout.tool(beside: icon, size: requestedSize)
+    if moving { return }
+    var frame = layout.tool(beside: icon, size: requestedSize)
+    if let a = toolAnchor {
+      let area = layout.area
+      let host = layout.host
+      let x = a.x >= 0 ? host.maxX - a.x - frame.width : host.minX - a.x - 1
+      frame.origin.x = min(max(x, area.minX), area.maxX - frame.width)
+      frame.origin.y = min(max(host.maxY - a.y - frame.height, area.minY), area.maxY - frame.height)
+    }
+    placedFrame = frame
     if frame != tool.frame { tool.setFrame(frame, display: true) }
+    placedFrame = tool.frame
     fittedSize = tool.frame.size
     if !tool.isVisible { tool.orderFrontRegardless() }
   }
 
+  // AppKit owns title-bar tracking. Snap once on release so a drag stays free.
+  func moved(_ win: NSWindow) {
+    // AppKit may deliver the final move notification after mouse-up.
+    guard win === tool, expanded, layout != nil, drag == nil, let placedFrame,
+      win.frame.origin != placedFrame.origin, !win.inLiveResize
+    else { return }
+    moving = true
+    settle()
+  }
+  private func settle() {
+    moveCheck?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.moving else { return }
+      if NSEvent.pressedMouseButtons & 1 != 0 {
+        self.settle()
+        return
+      }
+      self.moving = false
+      guard let layout = self.layout, let tool = self.tool else { return }
+      var others = [layout.host, layout.area]
+      if let primary = NSScreen.screens.first,
+        let windows = CGWindowListCopyWindowInfo(
+          [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+      {
+        for w in windows
+        where w[kCGWindowOwnerPID as String] as? pid_t == self.photoshop?.processIdentifier {
+          if let bounds = w[kCGWindowBounds as String] as? [String: Any],
+            let r = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+            r.width >= 80, r.height >= 80
+          {
+            others.append(
+              CGRect(x: r.minX, y: primary.frame.maxY - r.maxY, width: r.width, height: r.height))
+          }
+        }
+      }
+      if let main = NSApp.windows.first(where: {
+        $0 !== tool && $0.isVisible && $0.title.hasPrefix("AI 发牌手 · 0.")
+      }) {
+        others.append(main.frame)
+      }
+      let frame = tool.frame
+      var xs = [CGFloat]()
+      var ys = [CGFloat]()
+      for r in others where r.insetBy(dx: -18, dy: -18).intersects(frame) {
+        xs += [
+          r.minX - frame.minX, r.maxX - frame.maxX, r.maxX - frame.minX + 4,
+          r.minX - frame.maxX - 4,
+        ]
+        ys += [
+          r.minY - frame.minY, r.maxY - frame.maxY, r.maxY - frame.minY + 4,
+          r.minY - frame.maxY - 4,
+        ]
+      }
+      func snap(_ values: [CGFloat]) -> CGFloat {
+        let v = values.min { abs($0) < abs($1) } ?? 0
+        return abs(v) <= 16 && !NSEvent.modifierFlags.contains(.option) ? v : 0
+      }
+      let f = frame.offsetBy(dx: snap(xs), dy: snap(ys))
+      let left = max(0, f.minX - layout.host.minX)
+      let right = max(0, layout.host.maxX - f.maxX)
+      let x = left < right ? -left - 1 : right
+      let y = layout.host.maxY - f.maxY
+      self.toolAnchor = CGPoint(x: x, y: y)
+      UserDefaults.standard.set(["x": Double(x), "y": Double(y)], forKey: Self.toolKey)
+      self.follow()
+    }
+    moveCheck = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+  }
+  #if TEST_UI
+    func simulateLayout(_ host: CGRect) {
+      layout = RailLayout(host: host, area: host)
+      follow()
+      if expanded { reveal() } else { toggle() }
+    }
+    func finishSimulation() {
+      reset()
+      hide()
+      unlink()
+    }
+  #endif
+  func present() -> Bool {
+    if layout == nil, enabled,
+      let ps = NSWorkspace.shared.runningApplications.first(where: {
+        $0.bundleIdentifier?.lowercased() == "com.adobe.photoshop" && !$0.isHidden
+      })
+    {
+      photoshop = ps
+      layout = RailLayout.current(pid: ps.processIdentifier)
+      update()
+    }
+    guard layout != nil else { return false }
+    if !panel.isVisible { follow() }
+    if expanded { reveal() } else { toggle() }
+    return true
+  }
   fileprivate func toggle() {
     guard layout != nil else { return }
     if let tool, expanded {
@@ -342,6 +482,10 @@ final class Rail {
       let p = layout.center(CGPoint(x: drag.center.x + dx, y: drag.center.y + dy))
       let right = layout.host.maxX - p.x
       let y = (layout.host.maxY - p.y) / layout.host.height
+      if toolAnchor != nil {
+        toolAnchor = nil
+        UserDefaults.standard.removeObject(forKey: Self.toolKey)
+      }
       self.drag?.position = CGPoint(x: right, y: y)
       follow()
       if released {

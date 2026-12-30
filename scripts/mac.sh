@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/beta.iconset
-name="AI发牌手 Beta 3"
-identifier=cn.aifapishou.desktop.beta3
+name="AI发牌手 Beta 4"
+identifier=cn.aifapishou.desktop.beta4
 version=$(node -p "require('./package.json').version.split('-')[0]")
 mode=release
 flags=()
@@ -28,6 +28,14 @@ swiftc -Osize -whole-module-optimization -target arm64-apple-macos13 src/mac/*.s
 strip -x "$mac/$name"
 cp build/node-runtime/node "$mac/dealer-node"
 cp build/node-runtime/LICENSE "$res/LICENSE-Node.txt"
+if [[ "$mode" != test ]];then
+  bash scripts/panel-build.sh "$res/AIPokerDealer.plugin"
+  if [[ ${CACHE_DEPS:-} != 1 || ! -s build/AIPokerDealer.ccx ]];then
+    bash scripts/panel-uxp.sh "$work/AIPokerDealer.ccx"
+    cp "$work/AIPokerDealer.ccx" build/AIPokerDealer.ccx
+  fi
+  cp build/AIPokerDealer.ccx "$res/"
+fi
 cp build/beta.icns "$res/AppIcon.icns"
 cp LICENSE package.json "$res/"
 cp -R node_modules/pngjs/{lib,package.json,LICENSE} "$res/node_modules/pngjs/"
@@ -35,7 +43,7 @@ cp -R src/main/{core,platform,index.js,mcpServer.js,mcpTools.js,preload.js} "$re
 cp src/mac/{host.js,png.js} "$res/src/mac/"
 cp src/renderer/{app.js,index.html,styles.css} "$res/src/renderer/"
 cp src/renderer/art/{*.png,NOTICE.txt,LICENSE-Patchy} "$res/src/renderer/art/"
-for asset in src/renderer/art/*-junior.webp;do cp "build/slim-art/$(basename "$asset")" "$res/src/renderer/art/";done
+for asset in src/renderer/art/*-junior.webp src/renderer/art/front-*.webp;do cp "build/slim-art/$(basename "$asset")" "$res/src/renderer/art/";done
 cat >"$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -44,7 +52,8 @@ cat >"$app/Contents/Info.plist" <<EOF
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>90303</string>
+<key>CFBundleVersion</key><string>90404</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$identifier</string><key>CFBundleURLSchemes</key><array><string>aipokerdealer</string></array></dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -65,6 +74,8 @@ if [[ "$mode" == test ]];then
 fi
 identity=$(security find-identity -v -p codesigning | awk '/Developer ID Application/{print $2; exit}')
 [[ -n "$identity" ]]
+codesign --force --timestamp --options runtime -s "$identity" "$res/AIPokerDealer.plugin"
+codesign --verify --deep --strict "$res/AIPokerDealer.plugin"
 codesign --force --timestamp --options runtime --identifier "$identifier.node" --entitlements installer/jit.plist -s "$identity" "$mac/dealer-node"
 codesign --force --timestamp --options runtime -s "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"

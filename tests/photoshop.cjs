@@ -123,6 +123,10 @@ async function test() {
     await run(`document.querySelector('[data-act="${k}"]').click()`);
     await wait(260);
   };
+  // Keep this manual writeback test independent of background selection events.
+  await run("AI.follow('off')");
+  await run("AI.follow('copy-off')");
+  await run("AI.follow('write-off')");
   const original = Number(
     await jsx(
       "before",
@@ -174,20 +178,21 @@ async function test() {
     for (const i of await run("enabled().map(s=>s.i)"))
       if (i !== plan) await click("seat:" + i);
     if (!(await run("D.seats[" + plan + "].on"))) await click("seat:" + plan);
+    await click("seat-settings:" + plan);
     await click("cards:" + plan + ":0");
+    await click("close");
     await click("op:1");
     await run(
       `$("#prompt").value="把画面中央的橙色圆球变成翡翠绿色的半透明玻璃球，柔和明亮的摄影棚高光，保留球的位置、大小、浅灰背景和地面投影。不要文字。";$("#prompt").dispatchEvent(new Event("input",{bubbles:true}))`,
     );
     assert.equal(await run("amount()"), 1);
-    await click("submit");
-    await until(() => run("modal.open"));
     assert(
       await run(
-        'modal.innerText.includes("共 1 张")&&modal.innerText.includes("doubao-seedream-5.5")',
+        `selectedModels()[0].model === "doubao-seedream-5.5" && document.querySelector('[data-act="submit"]').textContent.includes("付费生成 1 张")`,
       ),
     );
-    await click("confirm");
+    await click("submit");
+    assert.equal(await run("modal.open"), false);
     const state = await until(() =>
       run(
         "S.tasks.length&&!running(S.tasks[0])&&[S.tasks[0].status,S.tasks[0].error,S.tasks[0].providerTaskId!=null]",

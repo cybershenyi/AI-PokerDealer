@@ -44,7 +44,45 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
   let renderer = resources.appendingPathComponent("src/renderer")
   private let preload = try! String(
     contentsOf: resources.appendingPathComponent("src/main/preload.js"), encoding: .utf8)
+  var pendingRoute: String?
+  var menuMonitor: Any?
+  var dragStart: NSPoint?
   var loginLaunch = false
+  func application(_ application: NSApplication, open urls: [URL]) {
+    guard let url = urls.first, url.scheme == "aipokerdealer",
+      let route = url.host, ["tool", "dealer", "studio"].contains(route)
+    else { return }
+    if ready { routeTo(route) } else { pendingRoute = route }
+  }
+  func routeTo(_ route: String) {
+    if route == "tool" {
+      if !rail.present() { open("tool", floating: true) }
+    } else {
+      open(route)
+    }
+  }
+  func photoshopApps() -> [NSRunningApplication] {
+    NSWorkspace.shared.runningApplications.filter {
+      !$0.isTerminated && $0.bundleIdentifier?.lowercased() == "com.adobe.photoshop"
+    }
+  }
+  func openPhotoshop(_ path: String, _ id: Int) async {
+    let url = URL(fileURLWithPath: path, isDirectory: true)
+    func fail(_ error: String) { core.send(["type": "reply", "id": id, "error": error]) }
+    guard Bundle(url: url)?.bundleIdentifier?.lowercased() == "com.adobe.photoshop" else {
+      return fail("未找到对应的 Photoshop")
+    }
+    if let old = photoshopApps().first(where: { $0.bundleURL?.path == path }) {
+      guard old.terminate() else { return fail("请保存文档后重新启动 Photoshop") }
+      for _ in 0..<240 where !old.isTerminated { try? await Task.sleep(nanoseconds: 250_000_000) }
+      if !old.isTerminated { return fail("未退出 Photoshop，已保留打开的文档。") }
+    }
+    do {
+      _ = try await NSWorkspace.shared.openApplication(
+        at: url, configuration: NSWorkspace.OpenConfiguration())
+      core.send(["type": "reply", "id": id, "value": true])
+    } catch { fail("未能启动 Photoshop，请手动打开。") }
+  }
   let service = SMAppService.mainApp
   var installed: Bool { Bundle.main.bundleURL.path.hasPrefix("/Applications/") }
   var login: Bool { service.status == .enabled }
@@ -76,12 +114,12 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     if let token = n.userInfo?["token"] as? String, !token.isEmpty {
       core.send(["type": "handoff", "token": token])
     } else {
-      open("studio")
+      open("dealer")
     }
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    if ready && main?.isVisible != true { open("studio") } else { main?.makeKeyAndOrderFront(nil) }
+    if ready && main?.isVisible != true { open("dealer") } else { main?.makeKeyAndOrderFront(nil) }
     return false
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -118,7 +156,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
       edit.addItem(withTitle: label, action: Selector(selector), keyEquivalent: key)
     }
     let workspace = make("工作区")
-    for (i, label) in ["AI 图像工具", "AI 发牌手", "AI 创作台"].enumerated() {
+    for (i, label) in ["AI 发牌手", "AI 创作台", "AI 图像工具"].enumerated() {
       let item = workspace.addItem(
         withTitle: label, action: #selector(switchTab(_:)), keyEquivalent: String(i + 1))
       item.target = self
@@ -132,10 +170,10 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     app.mainMenu = bar
   }
   @objc func switchTab(_ sender: NSMenuItem) {
-    if ready { show(["tool", "dealer", "studio"][sender.tag]) }
+    if ready { show(["dealer", "studio", "tool"][sender.tag]) }
   }
   func show(_ view: String) {
-    if ["tool", "dealer", "studio"].contains(view) {
+    if ["dealer", "studio", "tool"].contains(view) {
       open(view, floating: view == "tool" && panel != nil)
     }
   }
@@ -182,7 +220,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     let w = NSWindow(
       contentRect: rect, styleMask: [.titled, .closable, .resizable, .miniaturizable],
       backing: .buffered, defer: false)
-    w.title = floating ? "AI 图像工具" : "AI 发牌手 · 0.9.3 Beta 3"
+    w.title = floating ? "AI 图像工具" : "AI 发牌手 · 0.9.4 Beta 4"
     w.isReleasedWhenClosed = false
     w.delegate = self
     w.contentMinSize = floating ? NSSize(width: 312, height: 396) : NSSize(width: 830, height: 570)
@@ -201,6 +239,9 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     w.makeKeyAndOrderFront(nil)
     app.activate(ignoringOtherApps: true)
     return w
+  }
+  func windowDidMove(_ notification: Notification) {
+    if let window = notification.object as? NSWindow, window === panel { rail.moved(window) }
   }
   func windowWillClose(_ notification: Notification) {
     guard let win = notification.object as? NSWindow else { return }
@@ -282,17 +323,34 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         pinned = data["pinned"] as? Bool ?? false
         ready = true
         rail.setEnabled(enabled)
-        if installed && !UserDefaults.standard.bool(forKey: "LoginConfigured") {
-          try? setLogin(true)
-        }
-
-        if !loginLaunch && !args.contains("--mcp-background") {
+        #if !TEST_UI
+          menuMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp])
+          { [weak self] mouse in
+            guard
+              NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.lowercased()
+                == "com.adobe.photoshop"
+            else { return }
+            if mouse.type == .leftMouseDown {
+              self?.dragStart = NSEvent.mouseLocation
+            } else if let start = self?.dragStart {
+              let end = NSEvent.mouseLocation
+              self?.dragStart = nil
+              if hypot(start.x - end.x, start.y - end.y) > 2 {
+                self?.core.send(["type": "selectionHint"])
+              }
+            }
+          }
+        #endif
+        if let route = pendingRoute {
+          pendingRoute = nil
+          routeTo(route)
+        } else if !loginLaunch && !args.contains("--mcp-background") {
           if let n = args.firstIndex(of: "--handoff"), args.indices.contains(n + 1) {
             core.send(["type": "handoff", "token": args[n + 1]])
           } else if args.contains("--panel") {
             open("tool", floating: true)
           } else {
-            open("studio")
+            open("dealer")
           }
         }
         #if TEST_UI
@@ -305,6 +363,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
           event(payload, to: panel)
         }
       case "layout":
+        if value == "collapse", let panel { rail.collapse(panel) }
         if value == "detach" { open("tool", floating: true) }
         if value == "dock" {
           panel?.close()
@@ -343,6 +402,30 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         panel.allowedContentTypes = [.png, .jpeg, .webP]
         let accepted = panel.runModal() == .OK
         result = ["canceled": !accepted, "filePaths": panel.urls.map(\.path)]
+      case "psApps":
+        var running: [String: Int32] = [:]
+        for instance in photoshopApps() {
+          if let path = instance.bundleURL?.path { running[path] = instance.processIdentifier }
+        }
+        result = running
+      case "openPS":
+        if let id { Task { await self.openPhotoshop(value, id) } }
+        return
+      case "uxp":
+        let ccx = resources.appendingPathComponent("AIPokerDealer.ccx")
+        guard let installer = NSWorkspace.shared.urlForApplication(toOpen: ccx),
+          Bundle(url: installer)?.bundleIdentifier?.lowercased().hasPrefix("com.adobe.") == true
+        else {
+          NSWorkspace.shared.activateFileViewerSelecting([ccx])
+          if let id {
+            core.send([
+              "type": "reply", "id": id,
+              "error": "未检测到 Adobe 安装器，已定位 CCX 文件。停靠面板需 Creative Cloud 桌面版。",
+            ])
+          }
+          return
+        }
+        result = NSWorkspace.shared.open(ccx)
       case "copy":
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)

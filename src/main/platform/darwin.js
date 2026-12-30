@@ -14,7 +14,7 @@ function run(cmd, args = [], opts = {}) {
 }
 
 function appSupportDir() {
-  return path.join(os.homedir(), 'Library', 'Application Support', 'AI发牌手 Beta 3');
+  return path.join(os.homedir(), 'Library', 'Application Support', 'AI发牌手 Beta 4');
 }
 
 function taskRoot() {
@@ -27,7 +27,7 @@ function installedAppPath() {
   return m ? m[1] : path.resolve(__dirname, '..', '..', '..');
 }
 
-function appBundleId() { return 'cn.aifapishou.desktop.beta3'; }
+function appBundleId() { return 'cn.aifapishou.desktop.beta4'; }
 
 function findPhotoshopVersions() {
   const roots = ['/Applications', path.join(os.homedir(), 'Applications')];
@@ -61,7 +61,7 @@ function findPhotoshopVersions() {
   return found;
 }
 
-const SCRIPT_NAME = 'AI发牌手 Beta 3.jsx';
+const SCRIPT_NAME = 'AI发牌手 Beta 4.jsx';
 
 function scriptTarget(ps) { return path.join(ps.scriptsDir, SCRIPT_NAME); }
 
@@ -111,9 +111,9 @@ async function removeScriptEntry(ps, expectedContent) {
 }
 
 /** Trigger Photoshop to execute a generated, whitelisted JSX file via LaunchServices (real, verified). */
-async function triggerPhotoshopJsx(ps, jsxPath) {
+async function triggerPhotoshopJsx(ps, jsxPath, background = false) {
   const appPath = (ps && ps.appPath) || '/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app';
-  const r = await run('/usr/bin/open', ['-a', appPath, jsxPath], { timeout: 12000 });
+  const r = await run('/usr/bin/open', [...(background ? ['-g'] : []), '-a', appPath, jsxPath], { timeout: 12000 });
   return { ok: r.ok, stderr: r.stderr };
 }
 

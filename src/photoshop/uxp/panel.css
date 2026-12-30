@@ -1,0 +1,90 @@
+:root {
+  --bg: #303030;
+  --card: #3c3c3c;
+  --line: #555;
+  --text: #f7f7f7;
+  --muted: #c8c8c8;
+  --accent: #9acbff;
+  --hover: #414e5b;
+  --down: #21476d;
+  --error: #ffb69f;
+}
+@media (prefers-color-scheme: light), (prefers-color-scheme: lightest) {
+  :root {
+    --bg: #e5e5e5;
+    --card: #f8f8f8;
+    --line: #bfbfbf;
+    --text: #242424;
+    --muted: #535353;
+    --accent: #005eac;
+    --hover: #e7f3ff;
+    --down: #cee5ff;
+    --error: #982d15;
+  }
+}
+body, button { font-family: -apple-system, "PingFang SC", sans-serif; }
+body {
+  margin: 0;
+  padding: 10px;
+  background-color: var(--bg);
+  color: var(--text);
+  overflow: auto;
+}
+button {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  height: 58px;
+  padding: 0 9px;
+  margin: 0 0 7px;
+  text-align: left;
+  background-color: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
+}
+button:hover, button:focus {
+  border-color: var(--accent);
+  background-color: var(--hover);
+}
+button:active, button.opening {
+  background-color: var(--down);
+  border-color: var(--accent);
+}
+button:disabled { opacity: 0.65; }
+button.opening { opacity: 1; }
+img { width: 31px; height: 31px; margin-right: 9px; }
+.copy { display: flex; flex-direction: column; flex-grow: 1; }
+.name { font-size: 13px; font-weight: bold; color: var(--text); }
+.detail { margin-top: 3px; font-size: 11px; color: var(--muted); }
+.go { font-size: 20px; color: var(--muted); }
+button:hover .go, button:focus .go { color: var(--accent); }
+#status { margin: 4px 2px 0; font-size: 11px; color: var(--muted); }
+#status.error { color: var(--error); }
+.header { display: flex; flex-direction: row; align-items: center; margin-bottom: 4px; }
+#documentName {
+  flex-grow: 1;
+  flex-shrink: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#refresh, #copy {
+  justify-content: center;
+  font-size: 12px;
+  height: 28px;
+  margin: 0;
+  padding: 0 6px;
+  color: var(--accent);
+}
+#refresh { flex-shrink: 0; width: 44px; height: 24px; margin-left: 6px; }
+#copy { margin-top: 8px; }
+#copy:disabled { color: var(--muted); background-color: var(--card); border-color: var(--line); }
+.meta { color: var(--muted); font-size: 11px; margin-top: 3px; }
+.line { height: 1px; background-color: var(--line); margin: 10px 0; }

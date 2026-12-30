@@ -21,6 +21,8 @@
   contextBridge.exposeInMainWorld("AI", {
     layout: (mode) => call("ui:layout", mode),
     mcp: (action) => call("ui:mcp", action),
+    follow: (action) => call("ui:follow", action),
+    plugin: (action, id) => call("ui:plugin", action, id ?? ""),
     rail: (action) => call("ui:rail", action),
     capture: () => call("ui:capture"),
     paste: () => call("ui:paste"),

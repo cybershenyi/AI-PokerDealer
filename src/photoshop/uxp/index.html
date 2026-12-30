@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>AI 发牌手</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div class="header">
+    <span id="documentName">当前文档</span>
+    <button id="refresh" type="button">刷新</button>
+  </div>
+  <div class="meta" id="canvas">未打开文档</div>
+  <div class="meta" id="bounds">未选择区域</div>
+  <button id="copy" type="button" disabled title="复制完整分层文档，按选区外接矩形裁剪副本，保留原文档和选区。">按选区外框新建文档</button>
+  <div class="line"></div>
+  <button id="tool" type="button">
+    <img src="icons/tool.png" alt="">
+    <span class="copy"><span class="name">图像工具</span><span class="detail">取图、编辑与写回</span></span>
+    <span class="go">›</span>
+  </button>
+  <button id="dealer" type="button">
+    <img src="icons/dealer.png" alt="">
+    <span class="copy"><span class="name">牌桌</span><span class="detail">比较多个模型的结果</span></span>
+    <span class="go">›</span>
+  </button>
+  <button id="studio" type="button">
+    <img src="icons/studio.png" alt="">
+    <span class="copy"><span class="name">创作台</span><span class="detail">生成新图与查看图库</span></span>
+    <span class="go">›</span>
+  </button>
+  <div id="status" role="status" aria-live="polite">AI 发牌手 · 0.9.4 Beta 4</div>
+  <script src="panel.js"></script>
+</body>
+</html>
