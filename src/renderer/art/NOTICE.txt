@@ -3,3 +3,9 @@ Patchy Pro · Model Dealer portrait artwork
 Further development and layouts for Patchy Pro. Character references by ZipZipPipe, DeepSeek original concept by 上善无形. Original reference files are not bundled. Character artwork is separate from the application source license.
 https://www.pixiv.net/artworks/148186519
 https://github.com/shuaizenge/ai-girls/blob/main/NOTICE.md
+
+Brand marks identify their respective services and belong to their owners.
+ChatGPT, Doubao, Qwen, Gemini, Grok and Hunyuan icons from the PCS app icon collection.
+Volcengine https://portal.volccdn.com/obj/volcfe/misc/favicon.png
+Black Forest Labs https://bfl.ai/icon1.png
+HiAPI https://api.hiapi.sh/favicon.ico

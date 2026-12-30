@@ -45,7 +45,7 @@ function command(id, symbol, label, english, suite, event) {
     property("name", title),
     property("znam", pascal(menuBytes("$$$/AIPokerDealer/Menu/" + symbol + "=" + name))),
     property("vers", u32(0x10000)),
-    property("cmpt", join(u32(90406), scope)),
+    property("cmpt", join(u32(100000), scope)),
     property("ma64", pascal(ascii(symbol))),
     property("hstm", join(u32(0), ascii(suite + event), u16(id), scope)),
   ];
@@ -62,5 +62,5 @@ function command(id, symbol, label, english, suite, event) {
     u16(0), u16(0), u16(0), u16(0),
   ));
 }
-command(18240, "AIPokerTools", "图像工具", "Tools", "ApTl", "apTl");
+command(18240, "AIPokerTools", "贴边面板", "Tools", "ApTl", "apTl");
 command(18241, "AIPokerTable", "牌桌", "Table", "ApDl", "apDl");

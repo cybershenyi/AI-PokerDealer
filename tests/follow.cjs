@@ -6,7 +6,11 @@ const { resolveTarget } = require("../src/main/core/target");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 const settings = { fusion: { edge: 60, deep: 20 } };
+const images = new Map(),
+  jobs = new Map();
 const store = {
+  getGallery: (id) => images.get(id),
+  getTask: (id) => jobs.get(id),
   state: { settings, host: null },
   get(key) {
     return settings[key.split(".")[1]];
@@ -23,6 +27,8 @@ const bridge = {
   platform: {},
   root: __dirname,
   async writeback(...args) {
+    const target = resolveTarget(store, args[0], args[3]);
+    if (!target.ok) return target;
     calls.push(args);
     return respond(...args);
   },
@@ -49,8 +55,9 @@ const snapshot = (docId, hasSelection = true) => ({
   maskFile: "mask-" + docId,
 });
 function task(batch, docId, status = "done", ids = [batch + "-1"]) {
-  return {
+  const t = {
     id: batch + "-" + ids[0],
+    seat: jobs.size,
     batchName: "Job " + batch,
     batchId: batch,
     operation: "edit",
@@ -58,9 +65,24 @@ function task(batch, docId, status = "done", ids = [batch + "-1"]) {
     snapshot: snapshot(docId),
     resultIds: ids,
   };
+  jobs.set(t.id, t);
+  for (const id of ids) {
+    images.set(id, {
+      id,
+      taskId: t.id,
+      batchId: t.batchId,
+      seat: t.seat,
+      width: 40,
+      height: 60,
+    });
+  }
+  return t;
 }
 
 async function main() {
+  assert.equal((await follow.act("status")).copy, false);
+  assert.equal((await follow.act("copy-on")).copy, true);
+  assert.equal((await follow.act("copy-off")).copy, false);
   const first = task("A", 1, "generating", ["a1", "a2"]);
   const second = task("A", 1, "queued", ["a3"]);
   follow.watch([first, second]);
@@ -99,35 +121,77 @@ async function main() {
 
   // Manual UI / MCP still require the current capture. For automatic writes,
   // a pinned token allows exactly one source document, even with mixed IDs.
-  const images = {},
-    tasks = {};
-  for (const [i, id] of ["a", "b"].entries()) {
-    const t = task(id, i + 1, "done", [id]);
-    t.seat = i;
-    tasks[t.id] = t;
-    images[id] = {
-      id,
-      taskId: t.id,
-      batchId: t.batchId,
-      seat: i,
-      width: 40,
-      height: 60,
-    };
-  }
-  store.getTask = (id) => tasks[id];
-  store.getGallery = (id) => images[id];
+  task("a", 1, "done", ["a"]);
+  task("b", 2, "done", ["b"]);
   const pin = { captureToken: snapshot(1).token };
   assert.equal(resolveTarget(store, ["a"]).ok, false);
   assert.equal(resolveTarget(store, ["b"]).ok, true);
   assert.equal(resolveTarget(store, ["a"], pin).host.docId, 1);
   for (const ids of [["b"], ["a", "b"], ["b", "a"], ["a", "a"], []])
     assert.equal(resolveTarget(store, ids, pin).ok, false);
-  images.a.width = 239;
+  images.get("a").width = 239;
   assert.equal(resolveTarget(store, ["a"], pin).ok, false);
   console.log(
     "PASS no mixed documents, stale manual target, mismatched sizes or duplicate candidates",
   );
 
+  // A provider may return multiple sizes within one response. Auto writeback
+  // keeps every compatible result together, while a manual selection stays atomic.
+  const mixed = task("mixed", 1, "done", ["wide", "fit1"]);
+  const other = task("mixed", 1, "done", ["fit2", "tall"]);
+  images.get("wide").width = 100;
+  images.get("tall").height = 120;
+  const before = calls.length;
+  follow.watch([mixed, other]);
+  await flush();
+  assert.equal(calls.length, before + 1);
+  assert.deepEqual(calls.at(-1)[0], ["fit1", "fit2"]);
+  assert(results().at(-1).ok);
+  assert.match(results().at(-1).message, /2 张.*尺寸.*图库/);
+  assert.deepEqual(mixed.resultIds, ["wide", "fit1"]);
+  assert.deepEqual(other.resultIds, ["fit2", "tall"]);
+  assert.equal(resolveTarget(store, ["wide", "fit1"], pin).ok, false);
+  store.state.host = mixed.snapshot;
+  assert.equal(resolveTarget(store, ["wide", "fit1"]).ok, false);
+
+  const mismatch = task("mismatch", 1);
+  images.get("mismatch-1").height = 125;
+  follow.watch([mismatch]);
+  await flush();
+  assert(!results().at(-1).ok);
+  assert.match(results().at(-1).message, /1 张.*尺寸.*图库/);
+  assert.equal(calls.length, before + 1);
+
+  // A size mismatch must not hide a stale, missing or unrelated candidate.
+  for (const [reason, change] of [
+    ["deleted", (g) => Object.assign(g, { deleted: true })],
+    ["unrelated", (g) => Object.assign(g, { taskId: mixed.id })],
+    [
+      "other-batch",
+      (g, t) => {
+        g.batchId = t.batchId = "other";
+      },
+    ],
+    ["wrong-doc", (_, t) => Object.assign(t, { snapshot: snapshot(3) })],
+    ["missing", (g) => images.delete(g.id)],
+    ["invalid-size", (g) => Object.assign(g, { width: 0 })],
+    ["duplicate", (g, t) => t.resultIds.push(g.id)],
+  ]) {
+    const pair = [
+      task(reason, 1, "done", ["normal"]),
+      task(reason, 1, "done", ["odd"]),
+    ];
+    const odd = images.get("odd");
+    odd.width = 111;
+    change(odd, pair[1]);
+    follow.watch(pair);
+    await flush();
+    assert(!results().at(-1).ok, reason);
+    assert.equal(calls.length, before + 1, reason);
+  }
+  console.log(
+    "PASS mixed-size auto writeback, all skipped, manual and source checks",
+  );
   const prior = calls.length;
   const waiting = task("pending", 1, "queued");
   follow.watch([waiting]);
@@ -149,7 +213,10 @@ async function main() {
     "PASS unselected automatic writeback, disabled while waiting, unbound and stopped tasks",
   );
 
-  follow.watch([{ ...task("full", 7), snapshot: snapshot(7, false) }]);
+  const full = task("full", 7);
+  full.snapshot = snapshot(7, false);
+  Object.assign(images.get("full-1"), { width: 128, height: 128 });
+  follow.watch([full]);
   follow.watch([task("partial", 8), task("partial", 8, "failed", [])]);
   await flush();
   assert.deepEqual(

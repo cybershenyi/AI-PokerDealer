@@ -4,7 +4,7 @@ const fs = require("node:fs"),
   os = require("node:os");
 const { createHash } = require("node:crypto");
 const { execFile } = require("node:child_process");
-const { caps } = require("./channels");
+const { caps, providers: bundled } = require("./channels");
 const home = path.join(
   os.homedir(),
   "Library/Application Support/PhotoCraft Studio",
@@ -83,6 +83,7 @@ function catalog(seats, studio = {}) {
               ))),
       ),
     );
+    if (protocol === "qwen") ids.add("qwen-image-3.5");
     const icon = {
       Grok: "grok",
       Gemini: "gemini",
@@ -91,8 +92,14 @@ function catalog(seats, studio = {}) {
       HiAPI: "relay",
       火山Plan: "original-seed",
     }[s.name];
+    // Bind the original PCS ID and Keychain account to the exact built-in endpoint.
+    // Only one imported seat per route joins the billing picker.
+    const ark = protocol === "seed" && bundled.find(p => p.protocol === "seed" &&
+      p.baseUrl === baseUrl && !providers.some(existing => existing.arkRoute === p.id));
+    if (ark) for (const m of ark.models) ids.add(m.id);
     providers.push({
       id,
+      ...(ark ? {arkRoute:ark.id} : {}),
       icon,
       name: s.name,
       protocol,
@@ -119,6 +126,9 @@ function load(store) {
       fs.existsSync(path.join(home, "studio-ai.json")) ? read("studio-ai") : {},
     );
     if (!providers.length) return false;
+    for (const route of bundled.filter(p => p.protocol === "seed")) {
+      if (!providers.some(p => p.arkRoute === route.id)) providers.push(route);
+    }
     store.catalog = providers;
     store.pcsAccounts = accounts;
     return true;
@@ -137,10 +147,14 @@ async function credential(store, p, read = false) {
     a.account,
   ];
   if (read) args.push("-w");
-  return new Promise((resolve) =>
-    execFile("/usr/bin/security", args, { timeout: 45000 }, (e, out) =>
-      resolve(e ? "" : read ? out.trim() : "pcs"),
-    ),
-  );
+  return new Promise((resolve, reject) => {
+    execFile("/usr/bin/security", args, { timeout: 45000 }, (e, out) => {
+      if (read && e && e.code !== 44) {
+        const why = e.killed ? "等待钥匙串授权超时" : "无法读取钥匙串";
+        return reject(Error(p.name + " · " + why + "，未发送生成请求。请检查 Mac 上的授权提示后重试。"));
+      }
+      resolve(e ? "" : read ? out.trim() : "pcs");
+    });
+  });
 }
 module.exports = { catalog, load, credential, valid, model };

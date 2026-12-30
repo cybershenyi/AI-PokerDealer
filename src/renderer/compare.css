@@ -1,0 +1,327 @@
+dialog:has(.comparePreview) {
+  width: min(96vw, 1380px);
+  height: min(91vh, 1024px);
+  padding: 14px;
+}
+dialog:has(.comparePreview) > .stack {
+  height: 100%;
+}
+.comparePreview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 145px;
+  gap: 8px;
+  --split: 50%;
+}
+.compareTools,
+.compareLabels,
+.compareTools [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.compareTools {
+  flex-wrap: wrap;
+}
+.compareTools [role="group"] {
+  gap: 2px;
+  margin-right: auto;
+}
+.compareTools [aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.compareTools select {
+  flex: 1 1 150px;
+  width: 0;
+  max-width: 320px;
+}
+.compareLabels {
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 12px;
+}
+.compareLabels > :last-child {
+  margin-left: auto;
+}
+.comparePreview[data-mode="single"] [data-compare-label],
+.comparePreview [data-compare-status]:empty,
+.comparePreview[data-mode="single"] .compareMask,
+.comparePreview:not([data-mode="wipe"]) .compareDivider,
+.comparePreview:not([data-mode="wipe"]) [data-compare-split] {
+  display: none;
+}
+.compareCanvas {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 120px;
+  min-width: 0;
+  background: var(--canvas);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.comparePhotos {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.comparePhotos img,
+.compareMask {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  pointer-events: none;
+  background: var(--canvas);
+}
+.comparePreview[data-mode="pair"] .comparePhotos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: 2px;
+  background: var(--panel);
+}
+.comparePreview[data-mode="pair"] .compareMask {
+  order: -1;
+}
+.previewSteps {display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}
+@container (max-width:510px) {
+  .previewSteps {flex-basis:100%}
+  .comparePreview + .actions {justify-content:center}
+  .comparePreview .compareLabels {font-size:12px}
+}
+@container (aspect-ratio < 3/4) {
+  .comparePreview[data-mode="pair"] .comparePhotos {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:repeat(2,minmax(0,1fr));
+  }
+  .comparePreview[data-mode="pair"] .zoomPane::after {
+    content:"B";position:absolute;left:6px;top:6px;color:white;background:#131519c9;
+    border-radius:4px;padding:2px 6px;font-size:11px;pointer-events:none;
+  }
+  .comparePreview[data-mode="pair"] .compareMask::after { content:"A" }
+}
+/* Limit travel to the actual picture, excluding any letterbox margins. */
+.comparePreview[data-mode="wipe"] .comparePhotos {
+  width: min(100cqw, 100cqh * var(--image-ratio));
+  height: min(100cqh, 100cqw / var(--image-ratio));
+}
+.comparePreview[data-mode="wipe"] .compareMask {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--split)) 0 0);
+}
+.compareDivider {
+  position: absolute;
+  inset: 0 auto 0 var(--split);
+  width: 2px;
+  transform: translateX(-50%);
+  background: white;
+  outline: 1px solid #0004;
+  pointer-events: none;
+}
+.compareDivider::after {
+  content: "‹  ›";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #fff;
+  color: #213047;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 29px;
+  width: 30px;
+  height: 30px;
+  text-align: center;
+  white-space: pre;
+  border: 1px solid #0004;
+}
+.comparePhotos:focus-within .compareDivider::after {
+  outline: 2px solid var(--blue);
+}
+dialog .comparePhotos [data-compare-split] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+[data-compare-split]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1px;
+  height: 100%;
+}
+@media (max-width: 550px) {
+  dialog:has(.comparePreview) {
+    padding: 9px;
+  }
+  .compareTools {
+    gap: 5px;
+  }
+  .compareTools [role="group"] {
+    width: 100%;
+  }
+  .compareTools [role="group"] button {
+    flex: 1;
+    padding-inline: 3px;
+  }
+}
+
+dialog:has(.resultGallery), dialog:has(.comparePreview), dialog:has(.zoom) {
+  width: max(94vw, min(100vw, 520px));
+  height: max(94vh, min(100vh, 540px));
+  max-width: 100vw;
+  max-height: 100vh;
+  padding: 10px;
+}
+dialog:has(.resultGallery) > .stack, dialog:has(.zoom) > .stack {
+  height: 100%;
+}
+dialog img.zoom {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  object-fit: contain;
+}
+.resultGallery {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 185px minmax(0, 1fr);
+  min-height: 0;
+  gap: 10px;
+}
+.resultRail, .resultMain {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.resultRail .strip {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-content: start;
+  overflow: auto;
+  padding: 3px;
+}
+.resultRail .strip button {height: 108px; width: 100%}
+.resultRail .strip img {width:100%;max-width:100%}
+.resultMain .actions {flex-wrap:wrap}
+.galleryTools { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.galleryTools .roundMeta { flex:1 1 200px; min-width:0; }
+.galleryTools button { padding:5px 9px; color:var(--accent); }
+.resultMain { min-width:0; }
+.batchGrid, [data-mode=batch] :is(.compareCanvas,.compareLabels,[data-compare-status],[data-compare-source],[data-compare-pick]) { display: none }
+[data-mode=batch] .batchGrid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(var(--cols),minmax(0,1fr));
+  grid-template-rows: repeat(var(--rows),minmax(0,1fr));
+  grid-auto-rows: calc(50% - 3px);
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+}
+.batchGrid .batchTile {
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr);
+  gap: 4px;
+  padding: 4px;
+  min-width: 0;
+  min-height: 0;
+  background: var(--canvas);
+  font-size: 12px;
+}
+.batchTile img {width:100%;height:100%;object-fit:contain}
+.batchTile[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:var(--tint)}
+.candidateMenu {
+  position:fixed;
+  z-index: 999;
+  background:var(--panel);
+  border:1px solid var(--line);
+  box-shadow:0 4px 14px #0003;
+  padding:8px 14px;
+}
+body img.serviceIcon {object-fit:contain;border-radius:23%;background:#fff}
+.serviceLetter {margin-left:auto;font-weight:600}
+@media(max-width:720px) {
+  .resultGallery {grid-template-columns: minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .resultRail .strip {display:flex;min-height:60px}
+  .resultRail .strip button {height:58px;min-width:50px}
+  .compareTools [role=group] {flex-wrap:wrap}
+  [data-mode=batch] .batchGrid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.comparePreview .compareLabels { color:var(--ink); font-weight:700; font-size:15px }
+.compareLabels small { font-weight:400; font-size:11px; margin-left:6px }
+.compareTools [data-compare-source] { color:var(--accent); font-weight:650 }
+.compareLabels > span { max-width:50% }
+.comparePreview[data-mode=single] .compareLabels > span { max-width:100% }
+.batchTile .clip { font-weight:700; color:var(--ink) }
+.resultName { color:var(--ink); font-size:14px }
+@media (max-width:680px) {
+  .compareTools [role=group], dialog:has(.comparePreview) .actions {flex-wrap:wrap}
+  [data-mode=batch] .batchGrid { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(150px, 45%); grid-template-rows:none }
+}
+dialog[open] { max-width:100vw; max-height:100vh; container-type:inline-size }
+dialog.maximized { border-radius:0 }
+.dialogTitle { position:sticky; top:-6px; z-index:4; background:var(--panel) }
+.batchGrid .batchTile { grid-template-columns:minmax(0,1fr); overflow:hidden }
+.batchTile img { min-height:0; min-width:0 }
+@container (max-width:680px) {
+  .compareTools [role=group], .actions { flex-wrap:wrap }
+  .compareTools [role=group] {width:100%}
+  .compareTools [role=group] button {padding-inline:4px; flex:1 1 auto; white-space:normal}
+  .compareTools [role=group] { gap:4px; }
+  .comparePreview + .actions { gap:4px; }
+  .comparePreview + .actions button { padding-inline:5px; }
+  .comparePreview[data-mode=pair] [data-compare-label]::before {content:"A · ";color:var(--accent)}
+  .comparePreview[data-mode=pair] .compareLabels > :last-child::before {content:"B · ";color:var(--accent)}
+  .resultGallery {grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(180px,1fr)}
+  .resultRail .strip {display:flex}
+  .resultRail .strip button {width:54px; height:66px; flex:none}
+  [data-mode=batch] .batchGrid { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(150px,45%); grid-template-rows:none }
+}
+dialog:not(.maximized) .dialogTitle { cursor: move; user-select:none; -webkit-user-select:none; touch-action:none }
+dialog:not(.maximized)::after {
+  content:""; position:absolute; right:3px; bottom:3px; width:11px; height:11px;
+  pointer-events:none; opacity:.7;
+  background:linear-gradient(135deg,transparent 45%,var(--dim) 45% 53%,transparent 53% 71%,var(--dim) 71% 79%,transparent 79%);
+}
+.zoomPane { display:block; position:relative; overflow:hidden; width:100%; height:100%; min-height:0; min-width:0; touch-action:none; }
+.zoomPane.zoomSingle { flex:1; background:var(--canvas); border-radius:6px; }
+.zoomPane > img { display:block; width:100%; height:100%; object-fit:contain; user-select:none; -webkit-user-drag:none; }
+.comparePhotos .zoomPane { pointer-events:auto; }
+.zoomPane.pannable,.pannable .zoomPane,.pannable.zoomPane img { cursor:grab; }
+.panning,.panning * { cursor:grabbing!important; }
+.photoZoom {display:flex;align-items:center;gap:2px;margin-left:auto;cursor:default}
+.photoZoom small {font-size:12px;color:var(--dim);margin-right:7px}
+.photoZoom button {padding:0 6px;min-width:30px;height:29px;font:500 18px/1 "Segoe UI",sans-serif}
+.photoZoom [data-zoom=fit] {min-width:56px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent)}
+@container (max-width:600px) {
+  .photoZoom small {display:none}
+  .dialogTitle:has(.photoZoom) {gap:4px}
+  .dialogTitle:has(.photoZoom) > button {padding-inline:4px}
+  .dialogTitle:has(.photoZoom) > strong {max-width:40%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .photoZoom {margin-left:0}
+}
+@container (max-width:365px) {
+  .photoZoom {order:3;flex-basis:100%;justify-content:center}
+}

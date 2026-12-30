@@ -7,14 +7,14 @@
 static void openWindow(NSString *route) {
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
     NSString *identifier = @"cn.aifapishou.desktop.beta4";
-    NSURL *app = [NSURL fileURLWithPath:@"/Applications/AI发牌手 Beta 4.app" isDirectory:YES];
+    NSURL *app = [NSURL fileURLWithPath:@"/Applications/AI发牌手.app" isDirectory:YES];
     if (![[NSBundle bundleWithURL:app].bundleIdentifier isEqualToString:identifier]) {
         app = [workspace URLForApplicationWithBundleIdentifier:identifier];
     }
     if (!app || ![[NSBundle bundleWithURL:app].bundleIdentifier isEqualToString:identifier]) {
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"未找到 AI 发牌手";
-        alert.informativeText = @"请将「AI发牌手 Beta 4」放入「应用程序」文件夹，打开一次后再试。";
+        alert.informativeText = @"请将「AI发牌手」放入「应用程序」文件夹，打开一次后再试。";
         [alert runModal];
         return;
     }

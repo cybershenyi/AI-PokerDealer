@@ -2,8 +2,8 @@
 # Build the Apple Silicon package without Electron Framework or npm tooling.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p build/beta.iconset
-name="AI发牌手 Beta 4"
+mkdir -p build/release.iconset
+name="AI发牌手"
 identifier=cn.aifapishou.desktop.beta4
 version=$(node -p "require('./package.json').version.split('-')[0]")
 mode=release
@@ -16,9 +16,9 @@ fi
 if [[ ${CACHE_DEPS:-} != 1 ]];then
   /bin/bash scripts/node-runtime.sh
   "$(node -p "require('electron')")" scripts/pack-art.cjs
-  swift scripts/badge.swift
-  iconutil -c icns build/beta.iconset
 fi
+swift scripts/badge.swift
+iconutil -c icns build/release.iconset
 work=$(mktemp -d "$PWD/build/mac-native.XXXXXX")
 app="$work/$name.app"
 mac="$app/Contents/MacOS"
@@ -30,18 +30,19 @@ cp build/node-runtime/node "$mac/dealer-node"
 cp build/node-runtime/LICENSE "$res/LICENSE-Node.txt"
 if [[ "$mode" != test ]];then
   bash scripts/panel-build.sh "$res/AIPokerDealer.plugin"
-  if [[ ${CACHE_DEPS:-} != 1 || ! -s build/AIPokerDealer.ccx ]];then
+  if [[ ${CACHE_DEPS:-} != 1 || ! -s build/AIPokerDealer.ccx || src/photoshop/uxp/manifest.json -nt build/AIPokerDealer.ccx ]];then
     bash scripts/panel-uxp.sh "$work/AIPokerDealer.ccx"
     cp "$work/AIPokerDealer.ccx" build/AIPokerDealer.ccx
   fi
   cp build/AIPokerDealer.ccx "$res/"
 fi
-cp build/beta.icns "$res/AppIcon.icns"
+cp build/release.icns "$res/AppIcon.icns"
+cp src/windows/bubble.ico "$res/src/renderer/art/bubble.ico"
 cp LICENSE package.json "$res/"
 cp -R node_modules/pngjs/{lib,package.json,LICENSE} "$res/node_modules/pngjs/"
 cp -R src/main/{core,platform,index.js,mcpServer.js,mcpTools.js,preload.js} "$res/src/main/"
 cp src/mac/{host.js,png.js} "$res/src/mac/"
-cp src/renderer/{app.js,index.html,styles.css} "$res/src/renderer/"
+cp src/renderer/{app.js,locale.js,ornament.js,compare.js,index.html,styles.css,compare.css} "$res/src/renderer/"
 cp src/renderer/art/{*.png,NOTICE.txt,LICENSE-Patchy} "$res/src/renderer/art/"
 for asset in src/renderer/art/*-junior.webp src/renderer/art/front-*.webp;do cp "build/slim-art/$(basename "$asset")" "$res/src/renderer/art/";done
 cat >"$app/Contents/Info.plist" <<EOF
@@ -52,7 +53,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>90404</string>
+<key>CFBundleVersion</key><string>100001</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$identifier</string><key>CFBundleURLSchemes</key><array><string>aipokerdealer</string></array></dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
@@ -69,6 +70,7 @@ if [[ "$mode" == test ]];then
   codesign --force -s - "$app"
   mkdir "$work/qa"
   echo "$work/qa" > build/qa-path
+  HOME="$work/qa" DEALER_QA="$work/qa" node tests/roundFixture.cjs
   DEALER_QA="$work/qa" "$mac/$name"
   exit $?
 fi

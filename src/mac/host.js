@@ -20,7 +20,7 @@ function ask(op, data) {
 const ipcMain = { handle: (key, handler) => handlers.set(key, handler) };
 const dialog = {
   showMessageBox: (opts) => ask("alert", opts),
-  showOpenDialog: () => ask("import"),
+  showOpenDialog: (opts) => ask("import", { multiple: opts.properties.includes("multiSelections") }),
   showSaveDialog: (opts) => ask("export", opts.defaultPath),
 };
 const clipboard = {
@@ -50,6 +50,8 @@ function start({ store, bus, bridge, engine, follow }) {
       pending.delete(id);
       if (msg.error) request.reject(Error(msg.error));
       else request.resolve(msg.value);
+    } else if (type === "layerHint") {
+      follow.layerHint();
     } else if (type === "selectionHint") {
       follow.hint();
     } else if (type === "layout") {
@@ -57,8 +59,18 @@ function start({ store, bus, bridge, engine, follow }) {
       bus({ type: "layout" });
     } else if (type === "handoff") {
       const result = bridge.consumeHandoff(msg.token);
-      if (result.ok) show("tool");
+      if (result.ok) {
+        const pid = (await ask("psApps").catch(() => ({})))[bridge.selectedPhotoshop()?.appPath];
+        if (pid && store.state.host === result.target) {
+          result.target.psSession = pid;
+          bridge.selections.record(result.target);
+          store.save();
+        }
+        show("tool");
+      }
       bus({ type: "handoff", result });
+    } else if (type === "checkIdle") {
+      send("idle", !store.state.tasks.some(t => ["queued", "generating", "downloading"].includes(t.status)));
     } else if (type === "terminate") {
       const tasks = store.state.tasks.filter((t) =>
         ["queued", "generating", "downloading"].includes(t.status),
@@ -72,6 +84,7 @@ function start({ store, bus, bridge, engine, follow }) {
           })
         ).response === 0;
       if (ok) for (const t of tasks) engine.stop(t.id);
+      if (ok) await follow.drain?.();
       send("terminate", ok);
     } else if (type === "call") {
       try {
@@ -98,6 +111,8 @@ function start({ store, bus, bridge, engine, follow }) {
           "reset",
           "login-on",
           "login-off",
+          "quit-on",
+          "quit-off",
         ].includes(action)
       )
         throw Error("未知的面板设置");
@@ -123,6 +138,7 @@ function layout(mode, store, bus) {
 }
 module.exports = {
   psApps: () => ask("psApps"),
+  psStarted: path => ask("psStarted",path),
   isRunning: async (path) => !!(await ask("psApps"))[path],
   openPS: (path) => ask("openPS", path),
   openUXP: () => ask("uxp"),

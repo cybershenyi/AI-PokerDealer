@@ -114,10 +114,12 @@ class Store {
   submitBatch({ tasks, batchName, originWindow }) {
     const batchId = this.newId('batch');
     const {sameCapture} = require('./target');
-    const frozen = JSON.parse(JSON.stringify(tasks));
+    const {prepare} = require('./rounds');
+    const frozen = JSON.parse(JSON.stringify(tasks)).map(t => prepare(this, t));
     for (const t of frozen) {
       t.id = this.newId('task');
-      if (t.snapshot) {
+      if (t.snapshot) t.fusion = structuredClone(this.state.settings.fusion || {edge:100,deep:0});
+      if (!t.parentId && t.snapshot) {
         if (!sameCapture(t.snapshot, this.state.host)) throw new Error('取图目标已变化，请刷新');
         t.snapshot = structuredClone(this.state.host);
       }

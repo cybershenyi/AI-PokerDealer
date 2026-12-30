@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const { platform } = require("../platform");
 const pcs = require("./pcs");
+const { candidate, baseImage } = require("./rounds");
 const channels = require("./channels"),
   BUILTIN_PROVIDERS = channels.providers;
 function listModels(store) {
@@ -71,19 +72,9 @@ class ProviderEngine {
   }
 
   enqueue(tasks) {
-    this.waiting ||= [];
-    this.waiting.push(...tasks);
-    this._emit("queued", {});
-    this.pump();
-  }
-  pump() {
-    while (this.controllers.size < 3 && this.waiting.length) {
-      const job = this.waiting.shift();
-      if (job.status === "queued")
-        this.dispatch(job).finally(() => {
-          this._emit("update", {});
-          this.pump();
-        });
+    for (const task of tasks) {
+      if (task.status === "queued")
+        this.dispatch(task).finally(() => this._emit("update", {}));
     }
   }
   /** Dispatch one immutable task snapshot; returns array of gallery entries. */
@@ -128,6 +119,8 @@ class ProviderEngine {
           seat: task.seat,
           subIndex: i + 1,
           taskId: task.id,
+          parentId: task.parentId ?? null,
+          round: task.round || 1,
           crop: task.snapshot ? task.snapshot.crop : null,
         });
         entries.push(g);
@@ -169,9 +162,13 @@ class ProviderEngine {
       : capabilityReport(this.store, task);
     if (!cap.ok) throw new Error(cap.reason);
 
+    const input = task.parentId
+      ? baseImage(candidate(this.store, task.parentId).g, task.snapshot)
+      : task.snapshot?.sourceFile;
     if (
-      task.operation === "edit" &&
-      (!task.snapshot?.sourceFile || !fs.existsSync(task.snapshot.sourceFile))
+      ((task.parentId || task.baseFile) && task.baseFile !== input) ||
+      (task.operation === "edit" && (!input || !fs.existsSync(input))) ||
+      (task.snapshot && !fs.existsSync(task.snapshot.sourceFile))
     )
       throw new Error("编辑源图丢失，已阻止提交");
     if (
@@ -240,7 +237,7 @@ class ProviderEngine {
     if (!items.length) {
       this.store.updateTask(task.id, {
         status: "statusUnknown",
-        error: "未收到图片，待核对服务商状态，未重发",
+        error: "服务商没有返回图片。",
       });
       this._emit("task-pending", { taskId: task.id });
       return [];

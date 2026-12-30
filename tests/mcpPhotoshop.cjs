@@ -186,16 +186,14 @@ async function test() {
     const report = await jsx(
       "verify",
       `var a=doc(${a}),b=doc(${b});app.activeDocument=a;
-    var group=a.layerSets[0],l=group.layers[0],r=new ActionReference();r.putIdentifier(charIDToTypeID("Lyr "),l.id);
+    var l=a.layers[0],r=new ActionReference();r.putIdentifier(charIDToTypeID("Lyr "),l.id);
     var mask=executeActionGet(r).getBoolean(stringIDToTypeID("hasUserMask"));
-    var gr=new ActionReference();gr.putIdentifier(charIDToTypeID("Lyr "),group.id);
-    var deep=executeActionGet(gr).getBoolean(stringIDToTypeID("hasUserMask"));
-    out=[a.layerSets.length,group.layers.length,mask,deep,l.kind===LayerKind.SMARTOBJECT,a.channels.length,b.layers.length,b.layerSets.length,Math.round(a.selection.bounds[0].as("px")),Math.round(a.selection.bounds[1].as("px")),a.activeHistoryState.name].join("|");`,
+    out=[a.layerSets.length,a.layers.length,mask,l.kind===LayerKind.SMARTOBJECT,a.channels.length,b.layers.length,b.layerSets.length,Math.round(a.selection.bounds[0].as("px")),Math.round(a.selection.bounds[1].as("px")),a.activeHistoryState.name].join("|");`,
     );
     console.log("PS readback", report);
     assert.match(
       report,
-      /^1\|1\|true\|true\|true\|3\|1\|0\|128\|128\|.*复制选区/,
+      /^0\|2\|true\|true\|3\|1\|0\|128\|128\|.*复制选区/,
     );
     const undone = await jsx(
       "undo",

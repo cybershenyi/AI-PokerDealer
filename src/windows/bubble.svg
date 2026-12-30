@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="ruby" cx="36%" cy="12%" r="94%">
+      <stop stop-color="#ff5250"/><stop offset=".44" stop-color="#e31a2b"/>
+      <stop offset="1" stop-color="#970619"/>
+    </radialGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2=".45" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#ffefd9"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".1" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff6ed"/><stop offset=".56" stop-color="#ffc0af"/><stop offset="1" stop-color="#fff0dc"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="65" r="62" fill="#3d0711" fill-opacity=".68"/>
+  <circle cx="64" cy="63.5" r="60.5" fill="url(#ruby)" stroke="url(#rim)" stroke-width="3"/>
+  <g transform="rotate(-24 52 67)">
+    <rect x="26" y="32" width="51" height="69" rx="7" fill="#780619" opacity=".52"/>
+    <rect x="26" y="29" width="51" height="69" rx="7" fill="#ffe3c2"/>
+  </g>
+  <g transform="rotate(-8 59 62)">
+    <rect x="32" y="26" width="56" height="75" rx="8" fill="#7b2016" opacity=".38"/>
+    <rect x="34" y="25" width="54" height="73" rx="7" fill="url(#paper)"/>
+  </g>
+  <g transform="rotate(10 74 66)">
+    <rect x="43" y="28" width="62" height="82" rx="9" fill="#59000b" opacity=".35"/>
+    <rect x="44" y="26" width="60" height="80" rx="8" fill="url(#paper)" stroke="#efc6a5" stroke-width="1.4"/>
+    <path fill="#1b1720" d="M74 38C70 46 50 55 50 68c0 12 13 18 22 8-1 7-4 11-8 15h20c-4-4-7-8-8-15 9 10 22 4 22-8 0-13-20-22-24-30Z"/>
+    <path fill="#fff9eb" d="M84 55c.8 4.6 2.4 6.2 7 7-4.6.8-6.2 2.4-7 7-.8-4.6-2.4-6.2-7-7 4.6-.8 6.2-2.4 7-7Z"/>
+  </g>
+</svg>

@@ -6,37 +6,10 @@ const { PNG } = require("pngjs");
 const ops = require("./imageOps");
 const valid = ({ edge, deep } = {}) =>
   [edge, deep].every((v) => Number.isInteger(v) && v >= 0 && v <= 100);
-// Match PhotoCraft Studio Area::blend_mask. Apply original coverage only once
-// (on the smart object) so feathered or translucent pixels aren't squared.
-function masks(source, settings) {
-  if (!valid(settings)) throw Error("融合强度必须在 0 到 100 之间");
-  const { width, height } = source;
-  const size = Math.min(width, height);
-  const edge = new PNG({ width, height }),
-    deep = new PNG({ width, height });
-  const ramp = (d, r) => {
-    const t = Math.min(1, d / Math.max(0.01, r));
-    return t * t * (3 - 2 * t);
-  };
-  const edgeScale = new Float64Array(Math.ceil(size / 2)),
-    deepScale = new Uint8Array(edgeScale.length);
-  for (let i = 0; i < edgeScale.length; i++) {
-    edgeScale[i] = ramp(i + 0.5, settings.edge * size * 0.0009);
-    deepScale[i] = Math.round(
-      255 * (0.34 + 0.66 * ramp(i + 0.5, settings.deep * size * 0.0028)),
-    );
-  }
-  for (let y = 0, i = 0; y < height; y++) {
-    const dy = Math.min(y, height - 1 - y);
-    for (let x = 0; x < width; x++, i += 4) {
-      const d = Math.min(x, width - 1 - x, dy);
-      const a = Math.round(source.data[i] * edgeScale[d]);
-      edge.data[i] = edge.data[i + 1] = edge.data[i + 2] = a;
-      deep.data[i] = deep.data[i + 1] = deep.data[i + 2] = deepScale[d];
-      edge.data[i + 3] = deep.data[i + 3] = 255;
-    }
-  }
-  return { edge, deep };
+// Photoshop stores non-destructive mask feather in document pixels.
+function radius(bounds, edge) {
+  if (!Number.isInteger(edge) || edge < 0 || edge > 100) throw Error("融合强度无效");
+  return Math.min(250, Math.round(Math.min(bounds[2], bounds[3]) * edge * 0.003) / 10);
 }
 function writeMask(dir, name, mask) {
   const file = path.join(dir, name);
@@ -54,6 +27,37 @@ function writeMask(dir, name, mask) {
   }
   return file;
 }
+// Inward feather follows the actual selection (including holes), not just its
+// crop rectangle. Two chamfer passes keep this linear in the number of pixels.
+function applyDepth(source, depth) {
+  if (!depth) return source;
+  const {width, height, data} = source;
+  if (Math.min(width,height) < 3) return source;
+  const dist = new Uint16Array(width * height);
+  // Orthogonal steps cost 3, diagonal steps 4. Count the outside as black.
+  const cap = Math.min(65530, Math.ceil(Math.min(width,height) * depth * .0028 * 3) + 3);
+  for (let y=0, i=0; y<height; y++) for (let x=0; x<width; x++,i++) {
+    if (data[4*i] < 2) continue;
+    dist[i] = !x || !y || x===width-1 || y===height-1 ? 3 :
+      Math.min(cap,dist[i-1]+3,dist[i-width]+3,dist[i-width-1]+4,dist[i-width+1]+4);
+  }
+  let peak = 0;
+  for (let y=height-1,i=dist.length-1; y>=0; y--) for (let x=width-1; x>=0; x--,i--) {
+    if (dist[i]>3) dist[i] = Math.min(dist[i],dist[i+1]+3,dist[i+width]+3,
+      dist[i+width-1]+4,dist[i+width+1]+4);
+    peak = Math.max(peak, dist[i]);
+  }
+  if (peak <= 3) return source; // Don't erase a one-pixel selection.
+  const span = Math.min(cap-3,peak-3);
+  for (let i=0; i<dist.length; i++) {
+    if (dist[i] >= span+3) continue;
+    const t = Math.max(0,(dist[i]-3)/span);
+    const gain = t*t*t*(10+t*(6*t-15));
+    const j = 4*i;
+    data[j] = data[j+1] = data[j+2] = Math.round(data[j]*gain);
+  }
+  return source;
+}
 function prepare(host, value) {
   const source = ops.readPng(host.maskFile);
   if (source.width !== host.bounds[2] || source.height !== host.bounds[3])
@@ -61,14 +65,13 @@ function prepare(host, value) {
   const fusion = host.hasSelection
     ? (value ?? { edge: 100, deep: 0 })
     : { edge: 0, deep: 0 };
+  if (!valid(fusion)) throw Error("融合强度无效");
   const dir = path.dirname(host.maskFile);
-  const { edge, deep } = host.hasSelection
-    ? masks(source, fusion)
-    : { edge: source };
   return {
     fusion,
-    maskFile: writeMask(dir, "mask_ps.png", edge),
-    deepMaskFile: deep ? writeMask(dir, "deep_ps.png", deep) : null,
+    hasSelection: !!host.hasSelection,
+    feather: radius(host.bounds, fusion.edge),
+    maskFile: writeMask(dir, "mask_ps.png", applyDepth(source, fusion.deep)),
   };
 }
-module.exports = { masks, prepare, valid };
+module.exports = { radius, prepare, valid };

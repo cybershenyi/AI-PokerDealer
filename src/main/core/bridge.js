@@ -11,6 +11,18 @@ const fusionMasks = require("./fusion");
 
 const TOKEN_RE = /^[0-9]{10,16}_[0-9]{1,12}_[0-9]{1,12}$/;
 
+function resultName(item, task) {
+  const model = (item.modelId || task?.modelId || "选区副本")
+    .replace(/^gpt-image-/, "GPT ")
+    .replace(/^doubao-seedream-/, "Seedream ")
+    .replace(/^qwen-image-/, "千问 Image ")
+    .replace(/-(turbo|sunburst|flare|pro|flash)$/i, (_, word) =>
+      " " + word[0].toUpperCase() + word.slice(1));
+  const prompt = task?.prompt?.replace(/\s+/g, " ").trim();
+  const name = [model, prompt].filter(Boolean).join(" · ");
+  return name.length <= 240 ? name : name.slice(0, 239).replace(/[\uD800-\uDBFF]$/, "") + "…";
+}
+
 class PhotoshopBridge {
   constructor(store, bus) {
     this.store = store;
@@ -29,7 +41,8 @@ class PhotoshopBridge {
     // The watcher clears host on deselect. Keep just the previous handoff
     // for safe copy replacement, never for submitting or writing results.
     const old = this.store.state.host || this.lastCapture;
-    return jsx.buildMenuScript({
+    const script = jsx.buildMenuScript({
+      restoreSelection: !!options.restoreSelection,
       reply,
       expectedDocId: options.expectedDocId,
       requireSelection: options.requireSelection === true,
@@ -46,6 +59,10 @@ class PhotoshopBridge {
       launchCommand: launchCommand.replace("TOKEN", ""),
       exePath: this.platform.installedAppPath(),
     });
+    if (!options.restoreSelection) return script;
+    const prior = JSON.stringify(options.restoreSelection).replace(/[\u2028\u2029]/g,
+      c => "\\u" + c.charCodeAt(0).toString(16));
+    return script.replace('"__PREVIOUS_SELECTION__"', () => prior);
   }
 
   selectedPhotoshop() {
@@ -131,6 +148,7 @@ class PhotoshopBridge {
   async writeback(galleryIds, batchName, fusion, options) {
     const target = require("./target").resolveTarget(this.store, galleryIds, options);
     if (!target.ok) return target;
+    if (this.capturing || this.adjusting) return {ok:false,detail:"正在取图或调整蒙版，请稍后重试"};
     if (this.writing) return { ok: false, detail: "上一批仍在写入" };
     this.writing = true;
     try {
@@ -163,7 +181,7 @@ class PhotoshopBridge {
     );
     const layers = items.map((g, i) => ({
       file: g.writebackFile || g.file,
-      name: `${batchName || "AI发牌手"} · ${g.modelId || "生成结果"} · ${i + 1}`,
+      name: resultName(g, g.taskId && this.store.getTask(g.taskId)),
       visible: i === 0,
       galleryId: g.id,
     }));
@@ -172,8 +190,11 @@ class PhotoshopBridge {
       docId: host.docId,
       width: host.width,
       height: host.height,
+      inlinePostCheck: this.platform.name === "darwin",
       signature: host.signature,
       historyId: host.historyId,
+      previousLayerIds: host.previousLayerIds || [],
+      previousGroupId: host.previousGroupId ?? null,
       signaturePoints: host.signaturePoints,
       sourceLayerId: host.sourceLayerId,
       crop: {
@@ -209,7 +230,7 @@ class PhotoshopBridge {
       return {
         ok: false,
         status: "DISPATCH_FAILED",
-        detail: "无法唤起 Photoshop 执行回写：" + dispatch.stderr,
+        detail: "无法唤起 Photoshop 执行置入：" + dispatch.stderr,
       };
 
     // Poll for the fixed JSX to report its verified result
@@ -230,7 +251,7 @@ class PhotoshopBridge {
       return {
         ok: false,
         status: "TIMEOUT",
-        detail: "Photoshop 未返回回写结果，请检查脚本权限；候选图仍在图库。",
+        detail: "Photoshop 未返回置入结果，请检查脚本权限；候选图仍在图库。",
       };
     if (result.status === "OK" && !verifiedWriteback(result, cmd)) {
       result.status = "UNKNOWN_RESULT";
@@ -239,16 +260,26 @@ class PhotoshopBridge {
     }
     this.store.addHistory({
       action: "writeback",
+      captureToken: host.token,
+      docId: host.docId,
+      postHistoryId: result.postHistoryId,
+      postSignature: result.postSignature,
       commandId,
       status: result.status,
       detail: result.detail,
       verified: result.verified === true,
       groupId: result.groupId,
       groupMask: result.groupMask,
-      layers: result.createdLayers,
+      maskHost: host.hasSelection ? {
+        docId: host.docId, docName:host.docName, createdAt:host.createdAt, psSession: host.psSession, width: host.width, height: host.height,
+        bounds: host.bounds, signaturePoints: host.signaturePoints, maskFile: host.maskFile,
+        hasSelection: true,
+      } : undefined,
+      layers: result.createdLayers?.map(layer => ({ ...layer, fusion: prepared.fusion })),
     });
     if (result.status === "OK") {
       this.lastWriteKey = result.selectionKey || null;
+      this.onLayerChange?.();
       for (const g of items) {
         const t = this.store.getTask(g.taskId);
         if (t) {
@@ -283,12 +314,13 @@ function verifiedWriteback(result, cmd) {
   const layers = result.createdLayers;
   return result.verified === true &&
     result.commandId === cmd.commandId && result.docId === cmd.docId &&
-    Number.isSafeInteger(result.groupId) && result.groupId > 0 &&
-    result.groupMask === Boolean(cmd.deepMaskFile) &&
+    result.groupId === null &&
+    result.groupMask === false &&
     Array.isArray(layers) && layers.length === cmd.layers.length &&
     layers.every((l, i) => Number.isSafeInteger(l?.id) && l.id > 0 &&
+      Number.isFinite(l.maxCornerDelta) && l.maxCornerDelta >= 0 && l.maxCornerDelta <= 0.1 &&
       l.smartObject === true && l.edgeMask === true && l.visible === cmd.layers[i].visible) &&
-    new Set([result.groupId, ...layers.map((l) => l.id)]).size === layers.length + 1;
+    new Set(layers.map((l) => l.id)).size === layers.length;
 }
 
 module.exports = { PhotoshopBridge };

@@ -188,7 +188,7 @@ async function test() {
     assert.equal(await run("amount()"), 1);
     assert(
       await run(
-        `selectedModels()[0].model === "doubao-seedream-5.5" && document.querySelector('[data-act="submit"]').textContent.includes("付费生成 1 张")`,
+        `selectedModels()[0].model === "doubao-seedream-5.5" && document.querySelector('[data-act="submit"]').textContent.includes("提交编辑")`,
       ),
     );
     await click("submit");
@@ -224,7 +224,7 @@ async function test() {
     const check = await jsx(
       "verify",
       `var t=doc(${a});if(!t||t.name!==TITLE)throw Error("wrong document");
-    app.activeDocument=t;if(t.layerSets.length!==1||t.layerSets[0].layers.length!==1||t.channels.length!==3)throw Error("layer count");
+    app.activeDocument=t;if(t.layerSets.length!==0||t.activeLayer.kind!==LayerKind.SMARTOBJECT||t.channels.length!==3)throw Error("layer count");
     t.saveAs(new File(${JSON.stringify(dest)}),new PhotoshopSaveOptions(),true,Extension.LOWERCASE);
     var copy=t.duplicate(TITLE+"-copy",true);
     try{copy.saveAs(new File(${JSON.stringify(after)}),new PNGSaveOptions(),true,Extension.LOWERCASE);}finally{copy.close(SaveOptions.DONOTSAVECHANGES)}

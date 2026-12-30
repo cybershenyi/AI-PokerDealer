@@ -71,7 +71,7 @@ ad.triggerPhotoshopJsx = async (_, file) => {
       detail: secret,
       commandId: cmd.commandId,
       verified: true,
-      groupId: 200,
+      groupId: null,
       groupMask: !!cmd.deepMaskFile,
       createdLayers: cmd.layers.map((l, i) => ({
         name: l.name,
@@ -79,6 +79,7 @@ ad.triggerPhotoshopJsx = async (_, file) => {
         id: 201 + i,
         smartObject: true,
         edgeMask: true,
+          maxCornerDelta: 0,
         visible: l.visible,
       })),
     }),
@@ -131,6 +132,7 @@ const { tools, call } = create({
     return store.submitBatch({ tasks: specs.map((t) => ({ ...t, index: 0 })) })
       .tasks;
   },
+  control: async cmd => cmd.moveTo===3 || ["slots","compare","selection","place_confirm"].includes(cmd.op) || cmd.style === "art" || cmd.value === "zh-Hant",
   approve: async (title, detail) => {
     dialogs.push({ title, detail });
     return decision();
@@ -171,7 +173,15 @@ async function invoke(name, args = {}, expected = true) {
 }
 const reject = (name, args) => invoke(name, args, false);
 async function test() {
-  assert.equal(new Set(tools.map((t) => t.name)).size, 11);
+  assert.equal(new Set(tools.map((t) => t.name)).size, 13);
+  assert((await invoke("set_card",{seat:1,style:"art"})).ok);
+  assert((await invoke("set_interface",{op:"language",value:"zh-Hant"})).ok);
+  assert((await invoke("set_card",{seat:1,moveTo:3,style:"seed"})).ok);
+  for(const [op,value] of Object.entries({slots:"8",compare:"wipe",selection:"next",place_confirm:"off"}))
+    assert((await invoke("set_interface",{op,value})).ok);
+  assert.equal((await reject("set_interface",{op:"slots",value:"7"})).status,"INVALID_ARGUMENTS");
+  assert.equal((await reject("set_card",{seat:9,face:"front"})).status,"INVALID_ARGUMENTS");
+  assert.equal((await reject("set_interface",{op:"language",value:"fr"})).status,"INVALID_ARGUMENTS");
   assert(tools.every((t) => t.inputSchema.additionalProperties === false));
   assert.equal((await invoke("get_status")).host, null);
   assert(
@@ -185,6 +195,9 @@ async function test() {
   await reject("eval", {});
   await reject("get_status", JSON.parse('{"__proto__":{}}'));
   await reject("photoshop_capture", { path: dir });
+  assert.equal(dialogs.length, 0);
+  assert.equal((await reject("photoshop_capture")).status, "DECLINED");
+  decision = () => true;
   captureError = "请先在 Photoshop 打开文档";
   assert.equal((await reject("photoshop_capture")).message, captureError);
   captureError = secret;
@@ -223,7 +236,8 @@ async function test() {
     await reject(duplicate, { token });
     fs.unlinkSync(maskOut);
   }
-  assert.equal(dialogs.length, 0);
+  assert.equal(dialogs.filter(d => d.title.includes("复制")).length, 0);
+  decision = () => false;
   assert.equal((await reject(duplicate, { token })).status, "DECLINED");
   decision = () => {
     store.state.host.token = other;
@@ -236,7 +250,7 @@ async function test() {
   decision = () => new Promise((done) => (resolve = done));
   delete store.state.settings.fusion;
   const first = invoke(duplicate, { token });
-  assert.match(dialogs.at(-1).detail, /边缘融合 100%，深度融合 0%/);
+  assert.match(dialogs.at(-1).detail, /边缘融合 100%/);
   assert.equal((await reject(duplicate, { token })).status, "BUSY");
   await reject("photoshop_capture");
   await invoke("get_status");
@@ -245,7 +259,7 @@ async function test() {
   assert.equal(commands.length, 1);
   assert.equal(commands[0].layers[0].file, host.sourceFile);
   assert.equal(commands[0].maskFile, path.join(folder, "mask_ps.png"));
-  assert.equal(commands[0].deepMaskFile, path.join(folder, "deep_ps.png"));
+  assert.equal(commands[0].deepMaskFile, undefined);
   assert.deepEqual(commands[0].fusion, { edge: 100, deep: 0 });
   assert.deepEqual(commands[0].crop, { x: 30, y: 42, w: 800, h: 80 });
   assert.equal(commands[0].historyId, host.historyId);
@@ -367,10 +381,10 @@ async function test() {
     return true;
   };
   const result = await invoke(write, ids);
-  assert.match(dialogs.at(-1).detail, /边缘融合 67%，深度融合 34%/);
+  assert.match(dialogs.at(-1).detail, /边缘融合 67%/);
   assert.deepEqual(result.fusion, { edge: 67, deep: 34 });
   assert.deepEqual(commands.at(-1).fusion, result.fusion);
-  assert.equal(commands.at(-1).deepMaskFile, path.join(folder, "deep_ps.png"));
+  assert.equal(commands.at(-1).deepMaskFile, undefined);
   assert.equal(result.docId, host.docId);
   assert.equal(commands.at(-1).layers[0].file, full);
   assert.equal(store.getTask(tasks[0].id).writeback.length, 1);
@@ -387,7 +401,6 @@ async function test() {
   for (const fusion of [
     null,
     {},
-    { edge: 5 },
     { deep: 3 },
     { edge: -1, deep: 0 },
     { edge: 0, deep: 101 },
@@ -408,11 +421,11 @@ async function test() {
   const off = { edge: 0, deep: 0 };
   await invoke(duplicate, { token, fusion: off });
   assert.deepEqual(commands.at(-1).fusion, off);
-  assert.match(dialogs.at(-1).detail, /边缘融合 0%，深度融合 0%/);
+  assert.match(dialogs.at(-1).detail, /边缘融合 0%/);
   const deep = { edge: 0, deep: 100 };
   await invoke(write, { ...ids, fusion: deep });
   assert.deepEqual(commands.at(-1).fusion, deep);
-  assert.match(dialogs.at(-1).detail, /边缘融合 0%，深度融合 100%/);
+  assert.match(dialogs.at(-1).detail, /边缘融合 0%/);
   assert.deepEqual(store.state.settings.fusion, { edge: 1, deep: 34 });
   for (const h of [store.state.host, store.getTask(image.taskId).snapshot]) {
     Object.assign(h, {
@@ -425,10 +438,10 @@ async function test() {
   const whole = await invoke(write, { ...ids, fusion: deep });
   assert.deepEqual(whole.fusion, off);
   assert.deepEqual(commands.at(-1).fusion, off);
-  assert.equal(commands.at(-1).deepMaskFile, null);
+  assert.equal(commands.at(-1).deepMaskFile, undefined);
   assert.match(
     dialogs.at(-1).detail,
-    /边缘融合 0%，深度融合 0%（无选区，已关闭融合）/,
+    /边缘融合 0%（无选区，已关闭融合）/,
   );
   console.log(
     "PASS fusion defaults, validation, confirmed values, overrides, zeroes and selection-free writeback",

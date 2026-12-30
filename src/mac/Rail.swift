@@ -1,4 +1,16 @@
+import WebKit
 import AppKit
+
+@MainActor
+func keepOnScreen(_ window: NSWindow) {
+  guard let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+  var f = window.frame
+  f.size.width = min(f.width, area.width)
+  f.size.height = min(f.height, area.height)
+  f.origin.x = min(max(f.minX, area.minX), area.maxX - f.width)
+  f.origin.y = min(max(f.minY, area.minY), area.maxY - f.height)
+  if f != window.frame { window.setFrame(f, display: true) }
+}
 
 private let railSide: CGFloat = 32
 
@@ -96,9 +108,12 @@ private final class RailPanel: NSPanel {
 
 private final class RailButton: NSView {
   weak var rail: Rail?
+  var restore: (() -> Void)?
+  private var startPoint: CGPoint?
+  private var origin = CGPoint.zero
   var hovered = false { didSet { needsDisplay = true } }
   private let image = Bundle.main.resourceURL.flatMap {
-    NSImage(contentsOf: $0.appendingPathComponent("src/renderer/art/rail.png"))
+    NSImage(contentsOf: $0.appendingPathComponent("src/renderer/art/bubble.ico"))
   }
 
   init() {
@@ -118,15 +133,37 @@ private final class RailButton: NSView {
   override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
   override func mouseEntered(with event: NSEvent) { hovered = true }
   override func mouseExited(with event: NSEvent) { hovered = false }
-  override func mouseDown(with event: NSEvent) { rail?.press(at: NSEvent.mouseLocation) }
+  override func mouseDown(with event: NSEvent) {
+    if restore != nil, let window {
+      startPoint = NSEvent.mouseLocation
+      origin = window.frame.origin
+    } else { rail?.press(at: NSEvent.mouseLocation) }
+  }
   override func mouseDragged(with event: NSEvent) {
+    if let p = startPoint {
+      let q = NSEvent.mouseLocation
+      window?.setFrameOrigin(CGPoint(x: origin.x + q.x - p.x, y: origin.y + q.y - p.y))
+      return
+    }
     rail?.move(to: NSEvent.mouseLocation, released: false)
   }
   override func mouseUp(with event: NSEvent) {
+    if let p = startPoint {
+      startPoint = nil
+      let q = NSEvent.mouseLocation
+      if hypot(q.x - p.x, q.y - p.y) <= 4 {
+        window?.setFrameOrigin(origin)
+        restore?()
+      } else if let window {
+        keepOnScreen(window)
+        window.saveFrame(usingName: "DealerMini")
+      }
+      return
+    }
     rail?.move(to: NSEvent.mouseLocation, released: true)
   }
   override func accessibilityPerformPress() -> Bool {
-    rail?.toggle()
+    if let restore { restore() } else { rail?.toggle() }
     return true
   }
 
@@ -134,7 +171,7 @@ private final class RailButton: NSView {
     bounds.fill(using: .clear)
     let expanded = rail?.expanded == true
     if hovered || expanded {
-      let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 9, yRadius: 9)
+      let path = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
       (expanded
         ? NSColor(srgbRed: 0.086, green: 0.47, blue: 0.79, alpha: 1)
         : NSColor(srgbRed: 0.46, green: 0.63, blue: 0.82, alpha: 0.35)).setFill()
@@ -144,7 +181,9 @@ private final class RailButton: NSView {
       path.stroke()
     }
     let inset: CGFloat = rail?.pressed == true ? 4.3 : 3
-    image?.draw(in: bounds.insetBy(dx: inset, dy: inset))
+    let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: inset, dy: inset))
+    circle.addClip()
+    image?.draw(in: circle.bounds)
   }
 }
 
@@ -158,6 +197,14 @@ final class Rail {
   private static let positionKey = "PhotoshopRail.position"
   private let showTool: () -> NSWindow
   private let button = RailButton()
+  private let miniButton = RailButton()
+  private lazy var mini = RailPanel(button: miniButton)
+  func dismissMini() {
+    if miniButton.restore != nil {
+      mini.orderOut(nil)
+      miniButton.restore = nil
+    }
+  }
   private lazy var panel = RailPanel(button: button)
   private weak var tool: NSWindow?
   private var original: (level: NSWindow.Level, behavior: NSWindow.CollectionBehavior)?
@@ -228,8 +275,10 @@ final class Rail {
   }
 
   func reset() {
-    toolAnchor = nil
-    UserDefaults.standard.removeObject(forKey: Self.toolKey)
+    NSWindow.removeFrame(usingName: "DealerMini")
+    if mini.isVisible, let area = mini.screen?.visibleFrame {
+      mini.setFrameOrigin(CGPoint(x:area.maxX-railSide-8, y:area.midY))
+    }
     offset = nil
     drag = nil
     UserDefaults.standard.removeObject(forKey: Self.positionKey)
@@ -239,6 +288,7 @@ final class Rail {
   func isLinked(_ window: NSWindow) -> Bool { tool === window }
 
   func unlink() {
+    dismissMini()
     placedFrame = nil
     moving = false
     moveCheck?.cancel()
@@ -251,12 +301,73 @@ final class Rail {
     expanded = false
   }
 
+  var temporarySize = false
+  func screensChanged() {
+    if mini.isVisible { keepOnScreen(mini) }
+    follow()
+  }
+  private var folding = false
   func collapse(_ win: NSWindow) {
+    guard !folding else { return }
+    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+          let web = win.contentView as? WKWebView, win.isVisible else {
+      finishCollapse(win)
+      return
+    }
+    folding = true
+    let config = WKSnapshotConfiguration()
+    config.snapshotWidth = NSNumber(value: Double(win.frame.width))
+    web.takeSnapshot(with: config) { [weak self, weak win] image, _ in
+      guard let self else { return }
+      self.folding = false
+      guard let win, win.isVisible else { return }
+      let start = win.frame
+      self.finishCollapse(win)
+      guard let image else { return }
+      let end = self.miniButton.restore != nil ? self.mini.frame : self.panel.frame
+      let ghost = NSPanel(contentRect: start, styleMask: [.borderless, .nonactivatingPanel],
+                          backing: .buffered, defer: false)
+      ghost.isOpaque = false
+      ghost.backgroundColor = .clear
+      ghost.ignoresMouseEvents = true
+      ghost.level = .floating
+      ghost.isReleasedWhenClosed = false
+      let preview = NSImageView(frame: CGRect(origin: .zero, size: start.size))
+      preview.image = image
+      preview.imageScaling = .scaleAxesIndependently
+      preview.wantsLayer = true
+      preview.layer?.cornerRadius = 10
+      preview.layer?.masksToBounds = true
+      ghost.contentView = preview
+      ghost.orderFrontRegardless()
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = 0.20
+        context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        ghost.animator().setFrame(end, display: true)
+        ghost.animator().alphaValue = 0
+      } completionHandler: {
+        ghost.orderOut(nil)
+      }
+    }
+  }
+  private func finishCollapse(_ win: NSWindow) {
+
     if isLinked(win), expanded, layout != nil {
       expanded = false
       win.orderOut(nil)
+      follow()
     } else {
-      win.miniaturize(nil)
+      miniButton.restore = { [weak self, weak win] in
+        self?.dismissMini()
+        if self?.present() == true { return }
+        win?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+      }
+      mini.setFrameTopLeftPoint(NSPoint(x: win.frame.maxX - railSide, y: win.frame.maxY))
+      _ = mini.setFrameUsingName("DealerMini", force: true)
+      keepOnScreen(mini)
+      mini.orderFrontRegardless()
+      win.orderOut(nil)
     }
   }
   func reveal() {
@@ -302,7 +413,7 @@ final class Rail {
       timer = source
     }
     let current = RailLayout.current(pid: photoshop.processIdentifier)
-    guard current != layout || (current != nil && !panel.isVisible) else { return }
+    guard current != layout || (current != nil && miniButton.restore == nil && !expanded && !panel.isVisible) else { return }
     if let current {
       layout = current
       follow()
@@ -330,8 +441,9 @@ final class Rail {
     guard let layout else { return }
     let icon = layout.icon(drag?.position ?? offset)
     panel.setFrame(icon, display: true)
-    if !panel.isVisible { panel.orderFrontRegardless() }
+    if expanded || miniButton.restore != nil { panel.orderOut(nil) } else if !panel.isVisible { panel.orderFrontRegardless() }
     guard let tool, expanded, !tool.isMiniaturized else { return }
+    if temporarySize { return }
     if tool.frame.size != fittedSize { requestedSize = tool.frame.size }
     if moving { return }
     var frame = layout.tool(beside: icon, size: requestedSize)
@@ -431,6 +543,7 @@ final class Rail {
     }
   #endif
   func present() -> Bool {
+    dismissMini()
     if layout == nil, enabled,
       let ps = NSWorkspace.shared.runningApplications.first(where: {
         $0.bundleIdentifier?.lowercased() == "com.adobe.photoshop" && !$0.isHidden
@@ -441,15 +554,14 @@ final class Rail {
       update()
     }
     guard layout != nil else { return false }
-    if !panel.isVisible { follow() }
+    if !panel.isVisible && !expanded { follow() }
     if expanded { reveal() } else { toggle() }
     return true
   }
   fileprivate func toggle() {
     guard layout != nil else { return }
     if let tool, expanded {
-      expanded = false
-      tool.orderOut(nil)
+      collapse(tool)
       return
     }
     let window = showTool()
@@ -482,10 +594,6 @@ final class Rail {
       let p = layout.center(CGPoint(x: drag.center.x + dx, y: drag.center.y + dy))
       let right = layout.host.maxX - p.x
       let y = (layout.host.maxY - p.y) / layout.host.height
-      if toolAnchor != nil {
-        toolAnchor = nil
-        UserDefaults.standard.removeObject(forKey: Self.toolKey)
-      }
       self.drag?.position = CGPoint(x: right, y: y)
       follow()
       if released {

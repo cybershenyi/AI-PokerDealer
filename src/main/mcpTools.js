@@ -35,8 +35,8 @@ const percent = { type: "integer", minimum: 0, maximum: 100 };
 const fusionSchema = {
   ...object({
     edge: { ...percent, description: "边缘融合百分比" },
-    deep: { ...percent, description: "深度融合百分比" },
-  }),
+    deep: { ...percent, description: "深度融合，置入时在单层蒙版内渐变" },
+  }, ["edge"]),
   description: "仅用于本次操作。省略时使用应用内设置，无选区时关闭融合。",
 };
 
@@ -177,7 +177,7 @@ function preview(file, info) {
 }
 
 function fusionText(host, fusion) {
-  return `边缘融合 ${fusion.edge}%，深度融合 ${fusion.deep}%${host.hasSelection ? "" : "（无选区，已关闭融合）"}`;
+  return `边缘融合 ${fusion.edge}%${host.hasSelection ? ` · 深度融合 ${fusion.deep}%` : "（无选区，已关闭融合）"}`;
 }
 
 function writeResult(result, host, count, fusion) {
@@ -188,13 +188,13 @@ function writeResult(result, host, count, fusion) {
     SOURCE_CHANGED: "原文档已被编辑，请重新取图。",
     NO_PHOTOSHOP: "未找到 Photoshop。",
     DISPATCH_FAILED: "无法唤起 Photoshop。",
-    TIMEOUT: "回写超时，请在 Photoshop 核对图层后再决定是否重试。",
+    TIMEOUT: "置入超时，请在 Photoshop 核对图层后再决定是否重试。",
   };
   if (!result?.ok) {
     if (Object.hasOwn(errors, result?.status))
       throw new ToolError(errors[result.status], result.status);
     throw new ToolError(
-      "回写未获确认，请在 Photoshop 核对结果。",
+      "置入未获确认，请在 Photoshop 核对结果。",
       "WRITE_FAILED",
     );
   }
@@ -202,7 +202,7 @@ function writeResult(result, host, count, fusion) {
     result.status === "OK" &&
       result.docId === host.docId &&
       result.createdLayers?.length === count,
-    "回写回执与目标不一致，请核对图层，勿直接重试。",
+    "置入结果与目标不一致，请核对图层，勿直接重试。",
     "UNKNOWN_RESULT",
   );
   return reply({
@@ -214,7 +214,7 @@ function writeResult(result, host, count, fusion) {
   });
 }
 
-function create({ store, engine, bridge, capture, submit, approve, show }) {
+function create({ store, engine, bridge, capture, submit, approve, show, control }) {
   const handlers = new Map();
   const tools = [];
   let busy = false;
@@ -291,7 +291,7 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
   }
 
   function writeTarget(expected) {
-    check(!bridge.writing, "正在写回 Photoshop。", "BUSY");
+    check(!bridge.writing, "正在置入 Photoshop。", "BUSY");
     const h = current(expected);
     // The bridge writes compensated masks beside the original mask.
     for (const file of ["mask_ps.png", "deep_ps.png"]) {
@@ -311,7 +311,7 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
     // Bind the write to the values shown in the confirmation dialog, even if
     // the app's settings change while the dialog is open.
     return valid(fusionSchema, settings)
-      ? { ...settings }
+      ? { edge: settings.edge, deep: settings.deep ?? 0 }
       : { edge: 100, deep: 0 };
   }
 
@@ -351,7 +351,7 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
       status: t.status,
       resultIds,
       ...(t.status === "statusUnknown"
-        ? { message: "请先核对服务商记录，勿重复提交。" }
+        ? { message: "没有收到完整结果，无法确认是否扣费。请先查看服务商的用量记录，再决定是否重试。" }
         : {}),
       ...(t.status === "failed"
         ? { message: "请在应用任务记录中检查失败原因。" }
@@ -359,6 +359,28 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
     };
   }
 
+  async function applyControl(command) {
+    check(control && await control(command), "未执行。请检查窗口、弹窗和席位编号。", "UNAVAILABLE");
+    return reply({ok:true});
+  }
+  tool("set_card", "设置牌桌席位，编号从 1 开始。front 参与生成，back 翻回背面。moveTo 将整张卡移到指定席。providerId 和 modelId 来自 list_models。豆姐用 seed，Seed 用 original-seed。upload 仅打开本机选图器。",
+    object({seat:quantity(8), face:choice("front","back"), units:quantity(4),
+      moveTo:quantity(8),providerId:{type:"string",maxLength:100},modelId:{type:"string",maxLength:160},
+      style:choice("auto","icon","art","character","upload","seed","original-seed")}, ["seat"]),
+    args => {
+      check(Object.keys(args).length>1, "请指定卡面、朝向或张数。");
+      return applyControl({op:"card", ...args});
+    });
+  tool("set_interface", "设置主题、语言、融合或小面板。scale 为百分比，指定 main 或 panel。settings 打开设置。slots 切换席数，selection 切换文档内选区，compare 设置对比，place_confirm 仅控制手动置入。",
+    object({op:choice("slots","compare","selection","place_confirm","theme","language","scale","panel","settings","quit_with_photoshop","fusion"),
+      value:{type:"string",maxLength:24},window:choice("main","panel"), fusion:fusionSchema}, ["op"]),
+    args => {
+      const options = {slots:["4","6","8"],compare:["pair","wipe"],selection:["previous","next"],place_confirm:["on","off"],theme:["light","dark"],language:["zh-CN","zh-Hant","en","ja","ko"],
+        scale:["50","60","70","80","90","100","110","120","130","140","150"],panel:["detach","dock","collapse","focus","pin"],
+        quit_with_photoshop:["on","off"]};
+      check(args.op === "settings" || (args.op === "fusion" ? !!args.fusion : options[args.op]?.includes(args.value)), "参数与操作不匹配。","INVALID_ARGUMENTS");
+      return applyControl(args);
+    });
   tool(
     "get_status",
     "查看版本、安装的 Photoshop、上次取图和运行中任务数。上次取图不代表当前活动文档。",
@@ -395,7 +417,7 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
 
   tool(
     "show_window",
-    "打开图像工具 tool、发牌手 dealer 或创作台 studio。",
+    "打开贴边面板 tool、发牌手 dealer 或创作台 studio。",
     object({ view: choice("tool", "dealer", "studio") }),
     async ({ view }) => {
       await show(view);
@@ -408,7 +430,8 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
     "从 Photoshop 的 RGB 8 位文档取选区及蒙版，无选区时取整图。仅返回信息和 host.token，不调用模型。",
     object({}),
     async () => {
-      check(!bridge.writing, "正在写回 Photoshop。", "BUSY");
+      check(!bridge.writing, "正在置入 Photoshop。", "BUSY");
+      await confirm("允许 MCP 从 Photoshop 取图？", "将读取当前选区，无选区时读取整张画布。");
       const previous = store.state.host?.token;
       let h;
       try {
@@ -441,7 +464,9 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
     "photoshop_preview",
     "返回该 token 对应的最新取图缩略图。source 为选区外接矩形或整图，mask 为蒙版。最长边 640 像素。",
     object({ token, kind: choice("source", "mask") }, ["token"]),
-    ({ token, kind = "source" }) => {
+    async ({ token, kind = "source" }) => {
+      current(token);
+      await confirm("允许 MCP 读取缩略图？", kind === "mask" ? "Photoshop 选区蒙版" : "Photoshop 取图");
       const h = current(token);
       return preview(kind === "mask" ? h.maskFile : h.sourceFile, {
         token,
@@ -607,6 +632,8 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
     async ({ taskId }) => {
       const task = store.getTask(taskId);
       check(running(task), "任务不存在或已结束。");
+      await confirm("允许 MCP 停止任务？", "已发出的请求仍可能计费。");
+      check(running(store.getTask(taskId)), "任务不存在或已结束。");
       await engine.stop(taskId);
       return reply({ ok: true, task: job(store.getTask(taskId)) });
     },
@@ -616,7 +643,9 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
     "candidate_preview",
     "按 list_jobs 返回的候选图 ID 获取最长边 640 像素的缩略图。",
     object({ galleryId: id("img") }),
-    ({ galleryId }) => {
+    async ({ galleryId }) => {
+      candidate(galleryId);
+      await confirm("允许 MCP 读取缩略图？", "将返回所选候选图的缩略图。");
       return preview(candidate(galleryId).file, { galleryId });
     },
     true,
@@ -624,14 +653,14 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
 
   tool(
     "photoshop_writeback",
-    "本机确认后，将同一次取图的候选图写回原 Photoshop 文档为新图层，首层可见。传入 list_jobs 中的 resultIds。",
+    "本机确认后，将同一次取图的候选图置入原 Photoshop 文档为新图层，首层可见。传入 list_jobs 中的 resultIds。",
     object({ galleryIds: array(id("img"), 32), fusion: fusionSchema }, [
       "galleryIds",
     ]),
     async ({ galleryIds, fusion }) => {
       function target() {
         const result = resolveTarget(store, galleryIds);
-        check(result.ok, "候选图不可回写，请核对同次取图、尺寸及候选图状态。");
+        check(result.ok, "候选图不可置入，请核对同次取图、尺寸及候选图状态。");
         check(
           isDeepStrictEqual(writeTarget(result.host.token), result.host),
           "取图已更换，请重新核对目标。",
@@ -642,7 +671,7 @@ function create({ store, engine, bridge, capture, submit, approve, show }) {
       const before = structuredClone(target());
       const applied = fusionFor(before.host, fusion);
       await confirm(
-        "确认写回 Photoshop",
+        "确认置入 Photoshop",
         `${describe(before.host)}\n${fusionText(before.host, applied)}\n新增 ${galleryIds.length} 个带蒙版的图层，首层可见，可撤销。\n${before.items.map((g) => g.modelId + " · " + g.id).join("\n")}`,
       );
       check(isDeepStrictEqual(before, target()), "目标已变化，请重新确认。");

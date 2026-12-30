@@ -5,7 +5,7 @@ const { action } = require("photoshop");
 const { currentSelection, copySelection } = require("./selection.js");
 const el = (id) => document.getElementById(id);
 const routes = [
-  ["tool", "图像工具"],
+  ["tool", "贴边面板"],
   ["dealer", "牌桌"],
   ["studio", "创作台"],
 ];
@@ -69,7 +69,7 @@ routes.forEach(([id, label]) => {
 });
 
 el("refresh").addEventListener("click", () => {
-  status("AI 发牌手 · 0.9.4 Beta 4");
+  status("AI 发牌手 · 1.0.0");
   refresh();
 });
 el("copy").addEventListener("click", () => run(

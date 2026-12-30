@@ -88,19 +88,36 @@ function pixelDiff(a, b, ignorePredicate) {
 }
 
 function resizeBilinear(p, w, h) {
-  const out = makePng(w, h);
-  const sx = p.width / w, sy = p.height / h;
+  const out = makePng(w, h, [0, 0, 0, 0]);
+  const sx = p.width / w, sy = p.height / h, src = p.data;
   for (let y = 0; y < h; y++) {
-    const fy = Math.min(p.height - 1.001, (y + 0.5) * sy - 0.5);
-    const y0 = Math.max(0, Math.floor(fy)), y1 = Math.min(p.height - 1, y0 + 1), wy = Math.max(0, fy - y0);
+    const fy = Math.min(p.height - 1, Math.max(0, (y + 0.5) * sy - 0.5));
+    const y0 = Math.floor(fy), y1 = Math.min(p.height - 1, y0 + 1), wy = fy - y0;
     for (let x = 0; x < w; x++) {
-      const fx = Math.min(p.width - 1.001, (x + 0.5) * sx - 0.5);
-      const x0 = Math.max(0, Math.floor(fx)), x1 = Math.min(p.width - 1, x0 + 1), wx = Math.max(0, fx - x0);
+      const fx = Math.min(p.width - 1, Math.max(0, (x + 0.5) * sx - 0.5));
+      const x0 = Math.floor(fx), x1 = Math.min(p.width - 1, x0 + 1), wx = fx - x0;
+      const i00 = idx(p, x0, y0), i10 = idx(p, x1, y0);
+      const i01 = idx(p, x0, y1), i11 = idx(p, x1, y1);
       const o = idx(out, x, y);
-      for (let c = 0; c < 4; c++) {
-        const v00 = p.data[idx(p, x0, y0) + c], v10 = p.data[idx(p, x1, y0) + c];
-        const v01 = p.data[idx(p, x0, y1) + c], v11 = p.data[idx(p, x1, y1) + c];
-        out.data[o + c] = Math.round((v00 * (1 - wx) + v10 * wx) * (1 - wy) + (v01 * (1 - wx) + v11 * wx) * wy);
+      if (src[i00 + 3] === 255 && src[i10 + 3] === 255 &&
+          src[i01 + 3] === 255 && src[i11 + 3] === 255) {
+        for (let c = 0; c < 3; c++) {
+          const top = src[i00 + c] * (1 - wx) + src[i10 + c] * wx;
+          const bottom = src[i01 + c] * (1 - wx) + src[i11 + c] * wx;
+          out.data[o + c] = Math.round(top * (1 - wy) + bottom * wy);
+        }
+        out.data[o + 3] = 255;
+        continue;
+      }
+      // Interpolate premultiplied colors so invisible RGB never bleeds into edges.
+      const a00 = src[i00 + 3] * (1 - wx) * (1 - wy), a10 = src[i10 + 3] * wx * (1 - wy);
+      const a01 = src[i01 + 3] * (1 - wx) * wy, a11 = src[i11 + 3] * wx * wy;
+      const alpha = a00 + a10 + a01 + a11;
+      out.data[o + 3] = Math.round(alpha);
+      if (!out.data[o + 3]) continue;
+      for (let c = 0; c < 3; c++) {
+        out.data[o + c] = Math.round((src[i00 + c] * a00 + src[i10 + c] * a10 +
+          src[i01 + c] * a01 + src[i11 + c] * a11) / alpha);
       }
     }
   }

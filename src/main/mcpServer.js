@@ -278,14 +278,14 @@ function codexClient(config) {
       !t.env &&
       !t.env_vars?.length &&
       config.command ===
-        "/Applications/AI发牌手 Beta 4.app/Contents/MacOS/AI发牌手 Beta 4" &&
-      t.command ===
-        "/Applications/AI发牌手 Beta 3.app/Contents/MacOS/AI发牌手 Beta 3" &&
-      JSON.stringify(t.args) ===
-        JSON.stringify([
-          "--mcp-stdio",
-          path.join(home, "Library/Application Support/AI发牌手 Beta 3"),
-        ])
+        "/Applications/AI发牌手.app/Contents/MacOS/AI发牌手" &&
+      (([4,5,6].some(n=>t.command === `/Applications/AI发牌手 Beta ${n}.app/Contents/MacOS/AI发牌手 Beta ${n}`) &&
+        JSON.stringify(t.args) === JSON.stringify(config.args)) ||
+        (t.command === "/Applications/AI发牌手 Beta 3.app/Contents/MacOS/AI发牌手 Beta 3" &&
+          JSON.stringify(t.args) === JSON.stringify([
+            "--mcp-stdio",
+            path.join(home, "Library/Application Support/AI发牌手 Beta 3"),
+          ])))
     )
       return false;
     if (
@@ -401,8 +401,13 @@ function start({ store, tools, call, bus = () => {} }) {
   function toggle(enabled) {
     revision++;
     error = "";
-    if (enabled === true) listen();
+    if (enabled === true) {
+      listen();
+      fs.rmSync(path.join(p.dir, "mcp.off"), {force:true});
+    }
     else {
+      fs.mkdirSync(p.dir, {mode:0o700,recursive:true});
+      fs.writeFileSync(path.join(p.dir,"mcp.off"), "", {mode:0o600});
       stop();
       fs.rmSync(p.key, { force: true });
     }
@@ -445,7 +450,8 @@ function start({ store, tools, call, bus = () => {} }) {
     );
     return toggle(true);
   }
-  if (fs.existsSync(p.key)) {
+  if (!fs.existsSync(path.join(p.dir,"mcp.off")) &&
+      (fs.existsSync(p.key) || (process.platform === "darwin" && process.env.DEALER_APP && !process.env.DEALER_QA))) {
     try {
       listen();
     } catch (e) {

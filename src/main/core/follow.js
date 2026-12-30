@@ -1,6 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
+const { selectAutoResults } = require("./target");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Only selection geometry is written by Photoshop. No network or generation in an event handler.
 function probe() {
@@ -81,7 +82,7 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
     native && !process.env.DEALER_QA && process.platform === "darwin";
   const status = () => ({
     enabled: store.get("settings.follow") !== false,
-    copy: store.get("settings.copy") !== false,
+    copy: store.get("settings.copy") === true,
     write: store.get("settings.write") !== false,
     error,
     busy,
@@ -116,8 +117,10 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
       if (!(await ad.triggerPhotoshopJsx(ps, file, true)).ok)
         throw Error("Photoshop 暂不可用");
       for (let i = 0; i < 140; i++) {
-        await wait(80);
-        if (!fs.existsSync(reply)) continue;
+        if (!fs.existsSync(reply)) {
+          await wait(80);
+          continue;
+        }
         const result = fs
           .readFileSync(reply, "utf8")
           .replace(/^\uFEFF/, "")
@@ -130,6 +133,8 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
       for (const f of [file, reply]) fs.rmSync(f, { force: true });
     }
   }
+  const layers = require("./layerFusion").create({store,bridge,native,execute,queue,bus,available});
+  bridge.onLayerChange = layers.hint;
   async function register(ps) {
     flags();
     return queue(() => execute(ps, hooks(dir, ad.installedAppPath())));
@@ -142,6 +147,8 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
       throw Error("请先打开 Photoshop");
     const current = store.state.host;
     const key = await execute(ps, `return (${probe.toString()})();`);
+    if (current && [...markers.values()].some(m => m.doc === current.docId &&
+        key === [m.doc,m.after,...current.bounds].join(":"))) return current;
     if (
       !status().enabled ||
       (expected &&
@@ -161,7 +168,10 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
         force
       )
         return capture({ expectedDocId: current.docId, background: true });
-      if (current?.hasSelection) {
+      const doc = key === "none" ? null : Number(key.split(":")[1]);
+      const pid = native.psApps && doc ? (await native.psApps())[ps.appPath] : null;
+      const changed = bridge.selections?.clearSelection(pid, doc);
+      if (current?.hasSelection || (current && current.docId !== doc) || changed) {
         store.set("host", null);
         bus({ type: "handoff", result: { ok: true, target: null } });
       }
@@ -250,11 +260,33 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
     change();
     return status();
   }
-  function watch(tasks) {
+  const markers = new Map();
+  async function progress(first, start) {
+    const host = first.snapshot, ps = bridge.selectedPhotoshop();
+    if (!ps || !host.psSession || !Number.isInteger(host.historyId) ||
+        (await native.psApps())[ps.appPath] !== host.psSession) return;
+    const key = first.batchId;
+    const script = require("./placeholder").script;
+    if (start) {
+      if (!batches.has(key) || isBusy()) return;
+      const label = {en:"Editing",ja:"編集中",ko:"편집 중","zh-Hant":"正在編輯中"}[store.get("settings.language")] || "正在编辑中";
+      const cfg = {doc:host.docId, before:host.historyId, name:"◌ "+label+"… · "+key.slice(-6)};
+      const result = await execute(ps, script(cfg));
+      if (result !== "skip") markers.set(key, {...cfg,...JSON.parse(result)});
+    } else {
+      const cfg = markers.get(key);
+      if (!cfg) return;
+      await execute(ps, script(cfg));
+      markers.delete(key);
+    }
+  }
+  function watch(tasks, auto = true) {
     const first = tasks[0];
-    if (!first?.snapshot || first.operation !== "edit" || !status().write)
+    if (!first?.snapshot || first.operation !== "edit")
       return;
+    if (available) queue(() => progress(first,true)).catch(() => {});
     batches.set(first.batchId, {
+      write: auto && status().write,
       tasks,
       fusion: structuredClone(
         store.get("settings.fusion") || { edge: 100, deep: 0 },
@@ -263,7 +295,7 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
     check();
   }
   function check() {
-    for (const [batchId, { tasks, fusion }] of batches) {
+    for (const [batchId, { tasks, fusion, write }] of batches) {
       if (
         tasks.some((t) =>
           ["queued", "generating", "downloading"].includes(t.status),
@@ -271,6 +303,10 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
       )
         continue;
       batches.delete(batchId);
+      if (available) queue(() => progress(tasks[0],false)).catch(() => {
+        bus({type:"auto-result",ok:false,message:"未能清理占位层，请检查 Photoshop 图层。"});
+      });
+      if (!write) continue;
       const ids = tasks.flatMap((t) =>
         t.status === "done" ? t.resultIds : [],
       );
@@ -279,6 +315,14 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
         if (!status().write) return;
         const t = tasks[0];
         try {
+          const candidates = selectAutoResults(store, ids, t);
+          if (!candidates.ok) throw Error(candidates.reason);
+          const { ids: ready, skipped } = candidates;
+          const note = skipped ? `${skipped} 张尺寸不符，已保留在图库` : "";
+          if (!ready.length) {
+            bus({ type: "auto-result", ok: false, message: note });
+            return;
+          }
           if (available) {
             const appPath = bridge.selectedPhotoshop()?.appPath;
             if (!(await native.isRunning(appPath)))
@@ -291,14 +335,14 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
               throw Error("Photoshop 已重新启动");
           }
           if (isBusy()) throw Error("Photoshop 正在操作");
-          const r = await bridge.writeback(ids, t.batchName, fusion, {
+          const r = await bridge.writeback(ready, t.batchName, fusion, {
             captureToken: t.snapshot.token,
           });
-          if (!r.ok || !r.verified) throw Error(r.detail || "无法核实回写结果");
+          if (!r.ok || !r.verified) throw Error(r.detail || "无法核实置入结果");
           bus({
             type: "auto-result",
             ok: true,
-            message: `已写回 ${ids.length} 个智能对象${r.groupMask ? " · 已加深度蒙版" : ""}`,
+            message: `已置入 ${ready.length} 个智能对象${note ? "。" + note : ""}`,
           });
         } catch (e) {
           bus({
@@ -324,6 +368,18 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
       if (!isBusy() && status().enabled) request(false);
     }, 450);
   }
-  return { act, register, flags, watch, check, hint };
+  async function resume(h) {
+    if (!available || !h?.psSession || !h.hasSelection) return false;
+    const ps=bridge.selectedPhotoshop();
+    if (!ps || (await native.psApps())[ps.appPath]!==h.psSession) return false;
+    const started=await native.psStarted(ps.appPath);
+    if (!started || !(h.createdAt>=started && h.createdAt<=Date.now())) return false;
+    const key=await queue(()=>execute(ps,`
+      if(!app.documents.length)return "none";
+      var d=app.activeDocument;
+      return [(${probe.toString()})(),d.width.as("px"),d.height.as("px"),d.name].join("|");`));
+    return key === [[h.docId,h.historyId,...h.bounds].join(":"),h.width,h.height,h.docName].join("|");
+  }
+  return { resume, feather: layers.adjust, layerHint: layers.hint, layerState: layers.inspect, act, register, flags, watch, check, hint, drain: () => chain };
 }
 module.exports = { create };

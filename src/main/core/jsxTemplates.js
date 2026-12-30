@@ -93,6 +93,51 @@ function commonHelpers() {
   ].join("\n");
 }
 
+// Runs inside Photoshop. Only the selection changes on the user's document.
+// The mask is expanded in a separate, unsaved document, never on a user layer.
+function restoreSelection(doc, prior) {
+  var b = prior.bounds, x = b[0], y = b[1], w = b[2], h = b[3];
+  if (doc.id !== prior.docId || doc.name !== prior.docName)
+    throw Error("请切回该选区所在的 Photoshop 文档");
+  if (doc.width.as("px") !== prior.width || doc.height.as("px") !== prior.height ||
+      x < 0 || y < 0 || w <= 0 || h <= 0 || x+w > prior.width || y+h > prior.height)
+    throw Error("画布尺寸已变化，请重新获取选区");
+  var units = app.preferences.rulerUnits, tmp = null;
+  try {
+    app.preferences.rulerUnits = Units.PIXELS;
+    if (prior.rectangle) {
+      doc.selection.select([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],SelectionType.REPLACE,0,false);
+      return;
+    }
+    var file = new File(prior.maskFile);
+    if (!file.exists) throw Error("找不到该选区的蒙版");
+    for (var i=0; i<app.documents.length; i++) {
+      if (app.documents[i].name === file.name) throw Error("请先关闭打开的选区蒙版");
+    }
+    tmp = app.open(file);
+    if (tmp.width.as("px") !== w || tmp.height.as("px") !== h)
+      throw Error("选区蒙版尺寸不符");
+    var layer = tmp.activeLayer;
+    if (layer.isBackgroundLayer) layer.isBackgroundLayer = false;
+    tmp.resizeCanvas(UnitValue(prior.width,"px"),UnitValue(prior.height,"px"),AnchorPosition.TOPLEFT);
+    if (x || y) layer.translate(x,y);
+    var black = new SolidColor();
+    black.rgb.red = black.rgb.green = black.rgb.blue = 0;
+    var bg = tmp.artLayers.add();
+    tmp.selection.selectAll();
+    tmp.selection.fill(black);
+    tmp.selection.deselect();
+    bg.move(layer,ElementPlacement.PLACEAFTER);
+    tmp.flatten();
+    var channel = tmp.channels[0];
+    app.activeDocument = doc;
+    doc.selection.load(channel,SelectionType.REPLACE);
+  } finally {
+    try { if (tmp) tmp.close(SaveOptions.DONOTSAVECHANGES); }
+    finally { app.preferences.rulerUnits = units; }
+  }
+}
+
 /**
  * Lightweight menu entry script installed into Photoshop Presets/Scripts.
  * Captures document/layer/signature/selection/context atomically then returns control.
@@ -150,6 +195,7 @@ function buildMenuScript(opts) {
     "    }",
     "    var doc = app.activeDocument;",
     '    if(cfg.reply && cfg.expected != null && doc.id !== cfg.expected){__aifp_writeAtomic(cfg.reply,"DOC_CHANGED");return;}',
+    opts.restoreSelection ? '    if(doc.mode!==DocumentMode.RGB || doc.bitsPerChannel!==BitsPerChannelType.EIGHT) throw Error("请先使用 RGB 8 位文档副本");\n    (' + restoreSelection.toString() + ')(doc, "__PREVIOUS_SELECTION__");' : "",
     '    var W = doc.width.as("px"), H = doc.height.as("px");',
     "    var activeLayer = doc.activeLayer;",
     "    var hasSel = false;",
@@ -228,7 +274,26 @@ function buildMenuScript(opts) {
       if (inverse) mdup.selection.fill(black);
     }
     mdup.selection.deselect();
-    mdup.saveAs(new File(maskFile), new PNGSaveOptions(), true, Extension.LOWERCASE);
+    // saveAs(PNG) can deadlock the host on large layered selections.
+    // Export a lossless, non-indexed copy. Save for Web caps dimensions at 8192.
+    function exportPixels(view, file) {
+      var output = new File(file);
+      if (bw <= 8192 && bh <= 8192) {
+        var opt = new ExportOptionsSaveForWeb();
+        opt.format = SaveDocumentType.PNG;
+        opt.PNG8 = false;
+        opt.transparency = true;
+        opt.interlaced = false;
+        opt.includeProfile = true;
+        view.exportDocument(output, ExportType.SAVEFORWEB, opt);
+      } else {
+        var png = new PNGSaveOptions();
+        png.compression = 1;
+        view.saveAs(output, png, true, Extension.LOWERCASE);
+      }
+      if (!output.exists || output.length < 24) throw Error("未能导出选区像素");
+    }
+    exportPixels(mdup, maskFile);
     mdup.close(SaveOptions.DONOTSAVECHANGES); mdup = null;
     app.activeDocument = dup;
     if (hasSel) {
@@ -236,7 +301,7 @@ function buildMenuScript(opts) {
       if (keep) dup.selection.load(stored, SelectionType.REPLACE);
       stored.remove();
     }
-    dup.saveAs(new File(sourceFile), new PNGSaveOptions(), true, Extension.LOWERCASE);
+    exportPixels(dup, sourceFile);
     if (keep) {
       if (dup.activeLayer.isBackgroundLayer) dup.activeLayer.isBackgroundLayer = false;
       dup.activeLayer.name = "选区合成副本";
@@ -289,6 +354,19 @@ function buildMenuScript(opts) {
   ].join("\n");
 }
 
+function setFeather(id, px) {
+  var s = stringIDToTypeID, ref = new ActionReference(), desc = new ActionDescriptor();
+  ref.putIdentifier(s("layer"), id);
+  desc.putReference(s("null"), ref);
+  var props = new ActionDescriptor();
+  props.putUnitDouble(s("userMaskFeather"), s("pixelsUnit"), px);
+  desc.putObject(s("to"), s("layer"), props);
+  executeAction(s("set"), desc, DialogModes.NO);
+  var actual = executeActionGet(ref).getUnitDoubleValue(s("userMaskFeather"));
+  if (Math.abs(actual - px) > 0.06) throw Error("蒙版羽化值不符");
+  return actual;
+}
+
 /**
  * Fixed, app-authored writeback JSX for one command.
  * Validates document session identity before touching pixels; one named undo; full rollback on failure.
@@ -301,9 +379,205 @@ function buildWritebackJsx(command, opts) {
     "__aifp_wb_" + String(command.commandId).replace(/[^A-Za-z0-9_]/g, "_");
   return [
     "#target photoshop",
-    "// AI发牌手 · 原位回写 (fixed whitelist operation; generated by desktop app)",
+    "// AI发牌手 · 在原位置放置图像 (fixed whitelist operation; generated by desktop app)",
     commonHelpers(),
-    `function __aifp_layerInfo(id) {
+    setFeather.toString(),
+    placementHelpers(),
+    "var __AIFP_CMD = " + JSON.stringify(command) + ";",
+    "var __AIFP_TARGET = null;",
+    "var __AIFP_POST_SIG = null;",
+    "var __AIFP_CREATED = [], __AIFP_DONE = false, __AIFP_ERROR = null;",
+    "function findDoc() {",
+    "  for (var i = 0; i < app.documents.length; i++) {",
+    "    if (app.documents[i].id === __AIFP_CMD.docId) return app.documents[i];",
+    "  }",
+    "  return null;",
+    "}",
+    "function findLayer(container, id) {",
+    "  for (var i = 0; i < container.layers.length; i++) {",
+    "    var l = container.layers[i];",
+    '    if (l.id === id) return l;',
+    '    if (l.typename === "LayerSet") { var sub = findLayer(l, id); if (sub) return sub; }',
+    "  }",
+    "  return null;",
+    "}",
+    "function " + fnName + "() {",
+    "  try {",
+    "  var target = __AIFP_TARGET, CMD = __AIFP_CMD, created = __AIFP_CREATED;",
+    '  var chName = "__AIFP_MASK_" + CMD.commandId + "__";',
+    "  if (app.activeDocument.id !== target.id) app.activeDocument = target;",
+    "  target.activeChannels = [target.channels[0],target.channels[1],target.channels[2]];",
+    "  if (CMD.inlinePreCheck) {",
+    "    var sig = __aifp_signature(target, CMD.signaturePoints);",
+    "    if (target.colorSamplers.length !== 0) throw Error('临时取样点未清除');",
+    "    if (sig !== CMD.signature) throw Error('取样颜色已变化，请重新取图。');",
+    "  }",
+    "  target.activeLayer = target.layers[0];",
+    "  // Everything (mask channel, result layers, visibility, selection restore) lives in ONE suspendHistory step.",
+    "  // Cross-document duplication is blocked inside suspendHistory, so place files via the single-document AM Plc command.",
+    '  var restored=null;',
+    '  try {target.selection.bounds;restored=target.channels.add();restored.name=chName+"original";target.selection.store(restored);target.activeChannels=[target.channels[0],target.channels[1],target.channels[2]];}catch(empty){if(restored)throw empty;}',
+    "  function readMask(file,name){",
+    "  target.selection.deselect();",
+    "  var ml = __aifp_placeFile(file);",
+    "  target.selection.selectAll();",
+    "  target.selection.copy();",
+    "  target.selection.select([[CMD.crop.x, CMD.crop.y], [CMD.crop.x + CMD.crop.w, CMD.crop.y], [CMD.crop.x + CMD.crop.w, CMD.crop.y + CMD.crop.h], [CMD.crop.x, CMD.crop.y + CMD.crop.h]], SelectionType.REPLACE, 0, false);",
+    "  var ch = target.channels.add(); ch.name = name;",
+    "  target.activeChannels = [target.channels.getByName(name)];",
+    "  target.paste();",
+    "  target.activeChannels = [target.channels[0], target.channels[1], target.channels[2]];",
+    "  target.activeLayer = ml;",
+    "  ml.remove();target.selection.deselect();",
+    "  }",
+    "  readMask(CMD.maskFile,chName);",
+    `  // Place from the back so the first, visible candidate is at the top.
+  for (var i = CMD.layers.length - 1; i >= 0; i--) {
+    var item = CMD.layers[i], rlayer = __aifp_placeFile(item.file);
+    rlayer.name = item.name;
+    target.selection.load(target.channels.getByName(chName), SelectionType.REPLACE);
+    __aifp_addRevealMask(target, rlayer);
+    target.selection.deselect();
+    if (CMD.feather) setFeather(rlayer.id, CMD.feather);
+    created[i] = { id: rlayer.id, name: rlayer.name };
+  }
+  var first = null;
+  for (var vi = 0; vi < created.length; vi++) {
+    var layer = findLayer(target, created[vi].id);
+    layer.visible = !!CMD.layers[vi].visible;
+    if (layer.visible) first = layer;
+  }
+  target.channels.getByName(chName).remove();
+  if (restored) {
+    target.selection.load(restored, SelectionType.REPLACE);
+    restored.remove();
+  } else target.selection.deselect();
+  for (var pi=0;pi<CMD.previousLayerIds.length;pi++) {
+    var old = findLayer(target, CMD.previousLayerIds[pi]);
+    if (!old || old.kind !== LayerKind.SMARTOBJECT) throw Error("上一轮图层已变更");
+    old.visible = false;
+  }
+  if (CMD.previousGroupId) {
+    var previous = findLayer(target, CMD.previousGroupId);
+    if (!previous || previous.typename !== "LayerSet")
+      throw Error("上一轮结果组已变更，请重新取图");
+    previous.visible = false;
+  }
+  target.activeLayer = first;
+  target.activeChannels = [target.channels[0],target.channels[1],target.channels[2]];
+  // On Windows, read the final composite inside the same undo step. The
+  // helper removes each temporary sampler in finally. Leave existing samplers
+  // alone and use the duplicate path on hosts without direct sampling.
+  if (CMD.inlinePostCheck && target.colorSamplers.length === 0) {
+    try { __AIFP_POST_SIG = __aifp_signature(target, CMD.signaturePoints); }
+    catch (unavailable) { __AIFP_POST_SIG = null; }
+    if (target.colorSamplers.length !== 0) throw Error("临时取样点未清除");
+  }
+  __AIFP_DONE = true;
+  } catch (failure) {
+    // Some versions of Photoshop swallow exceptions from suspendHistory.
+    __AIFP_ERROR = failure.message + " @ " + failure.line;
+  }
+}`,
+    "(function() {",
+    "  var previousDialogs=app.displayDialogs; app.displayDialogs=DialogModes.NO; try {",
+    "  var ROOT = " + rootExpr + ";",
+    "  var CMD = __AIFP_CMD;",
+    '  var outFile = __aifp_join(__aifp_join(ROOT, "commands"), CMD.commandId + ".result.json");',
+    '  var status = "OK", detail = "", created = [];',
+    "  var target = null, historyBefore = null, groupMask = false, verified = false;",
+    "  var postHistoryId = null, postSignature = null, selectionKey = null;",
+    "  var previousDoc = app.documents.length ? app.activeDocument : null;",
+    "  var previousUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;",
+    "  try {",
+    "    target = findDoc();",
+    '    if (!target) { status = "DOC_NOT_FOUND"; detail = "目标文档已关闭或会话标识不匹配，未写入任何文档。"; }',
+    '    else if (target.width.as("px") !== CMD.width || target.height.as("px") !== CMD.height) {',
+    '      status = "CANVAS_CHANGED"; detail = "画布尺寸已变化，已阻止在原位置放置图像。";',
+    "    }",
+    "    else if (!findLayer(target, CMD.sourceLayerId)) {",
+    '      status = "SOURCE_LAYER_MISSING"; detail = "来源图层已删除，已阻止在原位置放置图像。";',
+    "    }",
+    "    else {",
+    "      if (app.activeDocument.id !== target.id) app.activeDocument = target;",
+    "      var changed = CMD.historyId != null && __aifp_history() !== CMD.historyId;",
+    "      var actualSig = null;",
+    "      CMD.inlinePreCheck = CMD.inlinePostCheck && target.colorSamplers.length === 0;",
+    "      if (!changed && !CMD.inlinePreCheck) {",
+    '        var check = target.duplicate("__AI发牌手_校验",true);',
+    "        try { actualSig = __aifp_signature(check, CMD.signaturePoints); }",
+    "        finally { check.close(SaveOptions.DONOTSAVECHANGES); if(app.activeDocument.id !== target.id) app.activeDocument=target; }",
+    "      }",
+    "      if (changed || (!CMD.inlinePreCheck && actualSig !== CMD.signature)) {",
+    '        status = "SOURCE_CHANGED"; detail= changed ? "文档编辑历史有变化，请重新取图。" : "取样颜色已变化，请重新取图。";',
+    "      } else {",
+    "        var previousChannels = target.channels.length;",
+    "        historyBefore = target.activeHistoryState;",
+    "        __AIFP_TARGET = target; __AIFP_CREATED = created;",
+    '        target.suspendHistory(CMD.batchName, "' + fnName + '()");',
+    `        if (!__AIFP_DONE) throw Error(__AIFP_ERROR || "Photoshop 未完成整批写入");
+        if (created.length !== CMD.layers.length || target.channels.length !== previousChannels)
+          throw Error("未能核对全部图层或通道");
+        for (var i = 0; i < created.length; i++) {
+          var info = created[i], layer = findLayer(target, info.id);
+          info.smartObject = layer.kind === LayerKind.SMARTOBJECT;
+          info.edgeMask = __aifp_hasMask(layer);
+          info.visible = layer.visible;
+          var tr = __aifp_layerInfo(layer.id).getObjectValue(stringIDToTypeID("smartObjectMore")).getList(stringIDToTypeID("transform"));
+          var b = CMD.crop, x = b.x, y = b.y, right = x + b.w, bottom = y + b.h;
+          var wanted = [x,y,right,y,right,bottom,x,bottom];
+          info.maxCornerDelta = 0;
+          for (var k = 0; k < 8; k++)
+            info.maxCornerDelta = Math.max(info.maxCornerDelta, Math.abs(tr.getDouble(k) - wanted[k]));
+          if (!isFinite(info.maxCornerDelta) || info.maxCornerDelta > 0.1)
+            throw Error("智能对象四角与原选区不符，已停止置入");
+          if (!info.smartObject || !info.edgeMask || info.visible !== CMD.layers[i].visible)
+            throw Error("未能核对智能对象、边缘蒙版或可见性");
+        }
+        postHistoryId = __aifp_history();
+        postSignature = __AIFP_POST_SIG;
+        if (!postSignature) {
+          var after = target.duplicate("__AI发牌手_置入校验", true);
+          try { postSignature = __aifp_signature(after, CMD.signaturePoints); }
+          finally { after.close(SaveOptions.DONOTSAVECHANGES); if(app.activeDocument.id !== target.id) app.activeDocument = target; }
+        }
+        selectionKey = CMD.hasSelection
+          ? [CMD.docId,postHistoryId,CMD.crop.x,CMD.crop.y,CMD.crop.w,CMD.crop.h].join(":")
+          : "empty:" + CMD.docId;
+        verified = true;
+      }
+    }
+  } catch (e) {
+    status = "ERROR"; detail = e.message + " @ " + e.line;
+    if (target && historyBefore) {
+      try {
+        target.activeHistoryState = historyBefore;
+        for (var ri=0;ri<created.length;ri++) if(created[ri] && findLayer(target,created[ri].id)) throw Error("返图仍存在");
+        if (target.channels.length !== previousChannels)
+          throw Error("临时通道仍存在");
+        status = "ROLLED_BACK";
+      } catch (rb) {
+        status = "ROLLBACK_FAILED";
+        detail += "。撤销失败，请手动检查原文档：" + rb.message;
+      }
+    }
+    created = []; groupMask = false;
+  }`,
+    "  __aifp_writeAtomic(outFile, __aifp_json({",
+    "    commandId: CMD.commandId, status: status, detail: detail,",
+    "    verified: verified, groupId: null, groupMask: groupMask,",
+    "    postHistoryId: postHistoryId, postSignature: postSignature, selectionKey: selectionKey,",
+    "    docId: CMD.docId, createdLayers: created, finishedAt: new Date().getTime()",
+    "  }));",
+    "  } finally {",
+    "    try {if(previousDoc && app.activeDocument.id !== previousDoc.id)app.activeDocument=previousDoc;} catch(ignore){}",
+    "    app.preferences.rulerUnits=previousUnits; app.displayDialogs=previousDialogs;",
+    "  }",
+    "})();",
+  ].join("\n");
+}
+
+function placementHelpers() { return `function __aifp_layerInfo(id) {
   var ref = new ActionReference();
   ref.putIdentifier(charIDToTypeID("Lyr "), id);
   return executeActionGet(ref);
@@ -313,7 +587,7 @@ function __aifp_hasMask(layer) {
 }
 function __aifp_placeFile(file) {
   var f = new File(file);
-  if (!f.exists) throw Error("写回文件已丢失");
+  if (!f.exists) throw Error("置入文件已丢失");
   var desc = new ActionDescriptor();
   desc.putPath(charIDToTypeID("null"), f);
   desc.putEnumerated(charIDToTypeID("FTcs"), charIDToTypeID("QCSt"), charIDToTypeID("Qcsa"));
@@ -341,173 +615,9 @@ function __aifp_placeFile(file) {
     r = rect();
   }
   layer.translate(UnitValue(crop.x-r[0],"px"), UnitValue(crop.y-r[1],"px"));
+  r = rect();
+  if (Math.abs(crop.x-r[0]) > 0.05 || Math.abs(crop.y-r[1]) > 0.05)
+    layer.translate(UnitValue(crop.x-r[0],"px"), UnitValue(crop.y-r[1],"px"));
   return layer;
-}`,
-    "var __AIFP_CMD = " + JSON.stringify(command) + ";",
-    "var __AIFP_TARGET = null;",
-    "var __AIFP_CREATED = [], __AIFP_GROUP = null, __AIFP_DONE = false, __AIFP_ERROR = null;",
-    "function findDoc() {",
-    "  for (var i = 0; i < app.documents.length; i++) {",
-    "    if (app.documents[i].id === __AIFP_CMD.docId) return app.documents[i];",
-    "  }",
-    "  return null;",
-    "}",
-    "function findLayer(container, id) {",
-    "  for (var i = 0; i < container.layers.length; i++) {",
-    "    var l = container.layers[i];",
-    '    if (l.id === id) return l;',
-    '    if (l.typename === "LayerSet") { var sub = findLayer(l, id); if (sub) return sub; }',
-    "  }",
-    "  return null;",
-    "}",
-    "function " + fnName + "() {",
-    "  try {",
-    "  var target = __AIFP_TARGET, CMD = __AIFP_CMD, created = __AIFP_CREATED;",
-    '  var chName = "__AIFP_MASK_" + CMD.commandId + "__";',
-    "  app.activeDocument = target;",
-    "  target.activeChannels = [target.channels[0],target.channels[1],target.channels[2]];",
-    "  target.activeLayer = target.layers[0];",
-    "  // Everything (mask channel, result layers, visibility, selection restore) lives in ONE suspendHistory step.",
-    "  // Cross-document duplication is blocked inside suspendHistory, so place files via the single-document AM Plc command.",
-    '  var restored=null,deepName=chName+"deep";',
-    '  try {target.selection.bounds;restored=target.channels.add();restored.name=chName+"original";target.selection.store(restored);target.activeChannels=[target.channels[0],target.channels[1],target.channels[2]];}catch(empty){if(restored)throw empty;}',
-    "  function readMask(file,name){",
-    "  target.selection.deselect();",
-    "  var ml = __aifp_placeFile(file);",
-    "  target.selection.selectAll();",
-    "  target.selection.copy();",
-    "  target.selection.select([[CMD.crop.x, CMD.crop.y], [CMD.crop.x + CMD.crop.w, CMD.crop.y], [CMD.crop.x + CMD.crop.w, CMD.crop.y + CMD.crop.h], [CMD.crop.x, CMD.crop.y + CMD.crop.h]], SelectionType.REPLACE, 0, false);",
-    "  var ch = target.channels.add(); ch.name = name;",
-    "  target.activeChannels = [target.channels.getByName(name)];",
-    "  target.paste();",
-    "  target.activeChannels = [target.channels[0], target.channels[1], target.channels[2]];",
-    "  target.activeLayer = ml;",
-    "  ml.remove();target.selection.deselect();",
-    "  }",
-    "  readMask(CMD.maskFile,chName);",
-    "  if(CMD.deepMaskFile)readMask(CMD.deepMaskFile,deepName);",
-    "  var group = target.layerSets.add();",
-    `  group.name = CMD.batchName;
-  __AIFP_GROUP = group.id;
-  // Place from the back so the first, visible candidate is at the top.
-  for (var i = CMD.layers.length - 1; i >= 0; i--) {
-    var item = CMD.layers[i], rlayer = __aifp_placeFile(item.file);
-    rlayer.name = item.name;
-    target.selection.load(target.channels.getByName(chName), SelectionType.REPLACE);
-    __aifp_addRevealMask(target, rlayer);
-    target.selection.deselect();
-    rlayer.move(group, ElementPlacement.INSIDE);
-    created[i] = { id: rlayer.id, name: rlayer.name };
-  }
-  var first = null;
-  for (var vi = 0; vi < created.length; vi++) {
-    var layer = findLayer(group, created[vi].id);
-    layer.visible = !!CMD.layers[vi].visible;
-    if (layer.visible) first = layer;
-  }
-  if (CMD.deepMaskFile) {
-    target.activeLayer = group;
-    target.selection.load(target.channels.getByName(deepName), SelectionType.REPLACE);
-    __aifp_addRevealMask(target, group);
-    target.channels.getByName(deepName).remove();
-  }
-  target.channels.getByName(chName).remove();
-  if (restored) {
-    target.selection.load(restored, SelectionType.REPLACE);
-    restored.remove();
-  } else target.selection.deselect();
-  target.activeLayer = first;
-  target.activeChannels = [target.channels[0],target.channels[1],target.channels[2]];
-  __AIFP_DONE = true;
-  } catch (failure) {
-    // Some versions of Photoshop swallow exceptions from suspendHistory.
-    __AIFP_ERROR = failure.message + " @ " + failure.line;
-  }
-}`,
-    "(function() {",
-    "  var previousDialogs=app.displayDialogs; app.displayDialogs=DialogModes.NO; try {",
-    "  var ROOT = " + rootExpr + ";",
-    "  var CMD = __AIFP_CMD;",
-    '  var outFile = __aifp_join(__aifp_join(ROOT, "commands"), CMD.commandId + ".result.json");',
-    '  var status = "OK", detail = "", created = [];',
-    "  var target = null, historyBefore = null, groupMask = false, verified = false;",
-    "  var postHistoryId = null, selectionKey = null;",
-    "  var previousDoc = app.documents.length ? app.activeDocument : null;",
-    "  var previousUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;",
-    "  try {",
-    "    target = findDoc();",
-    '    if (!target) { status = "DOC_NOT_FOUND"; detail = "目标文档已关闭或会话标识不匹配，未写入任何文档。"; }',
-    '    else if (target.width.as("px") !== CMD.width || target.height.as("px") !== CMD.height) {',
-    '      status = "CANVAS_CHANGED"; detail = "画布尺寸已变化，已阻止原位写回。";',
-    "    }",
-    "    else if (!findLayer(target, CMD.sourceLayerId)) {",
-    '      status = "SOURCE_LAYER_MISSING"; detail = "来源图层已删除，已阻止原位写回。";',
-    "    }",
-    "    else {",
-    "      app.activeDocument = target;",
-    "      var changed = CMD.historyId != null && __aifp_history() !== CMD.historyId;",
-    "      var actualSig = null;",
-    "      if (!changed) {",
-    '        var check = target.duplicate("__AI发牌手_校验",true);',
-    "        try { actualSig = __aifp_signature(check, CMD.signaturePoints); }",
-    "        finally { check.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument=target; }",
-    "      }",
-    "      if (changed || actualSig !== CMD.signature) {",
-    '        status = "SOURCE_CHANGED"; detail= changed ? "文档编辑历史有变化，请重新取图。" : "取样颜色已变化，请重新取图。";',
-    "      } else {",
-    "        var previousChannels = target.channels.length;",
-    "        historyBefore = target.activeHistoryState;",
-    "        __AIFP_TARGET = target; __AIFP_CREATED = created;",
-    '        target.suspendHistory(CMD.batchName, "' + fnName + '()");',
-    `        if (!__AIFP_DONE) throw Error(__AIFP_ERROR || "Photoshop 未完成整批写入");
-        var group = findLayer(target, __AIFP_GROUP);
-        if (!group || !group.visible || group.layers.length !== CMD.layers.length ||
-            created.length !== CMD.layers.length || target.channels.length !== previousChannels)
-          throw Error("未能核对全部图层或通道");
-        groupMask = __aifp_hasMask(group);
-        if (groupMask !== !!CMD.deepMaskFile) throw Error("未能核对深度融合组蒙版");
-        for (var i = 0; i < created.length; i++) {
-          var info = created[i], layer = findLayer(group, info.id);
-          info.smartObject = layer.kind === LayerKind.SMARTOBJECT;
-          info.edgeMask = __aifp_hasMask(layer);
-          info.visible = layer.visible;
-          if (!info.smartObject || !info.edgeMask || info.visible !== CMD.layers[i].visible)
-            throw Error("未能核对智能对象、边缘蒙版或可见性");
-        }
-        postHistoryId = __aifp_history();
-        selectionKey = CMD.deepMaskFile
-          ? [CMD.docId,postHistoryId,CMD.crop.x,CMD.crop.y,CMD.crop.w,CMD.crop.h].join(":")
-          : "empty:" + CMD.docId;
-        verified = true;
-      }
-    }
-  } catch (e) {
-    status = "ERROR"; detail = e.message + " @ " + e.line;
-    if (target && historyBefore) {
-      try {
-        target.activeHistoryState = historyBefore;
-        if ((__AIFP_GROUP && findLayer(target,__AIFP_GROUP)) || target.channels.length !== previousChannels)
-          throw Error("图层组或临时通道仍存在");
-        status = "ROLLED_BACK";
-      } catch (rb) {
-        status = "ROLLBACK_FAILED";
-        detail += "。撤销失败，请手动检查原文档：" + rb.message;
-      }
-    }
-    created = []; groupMask = false;
-  }`,
-    "  __aifp_writeAtomic(outFile, __aifp_json({",
-    "    commandId: CMD.commandId, status: status, detail: detail,",
-    "    verified: verified, groupId: verified ? __AIFP_GROUP : null, groupMask: groupMask,",
-    "    postHistoryId: postHistoryId, selectionKey: selectionKey,",
-    "    docId: CMD.docId, createdLayers: created, finishedAt: new Date().getTime()",
-    "  }));",
-    "  } finally {",
-    "    try {if(previousDoc)app.activeDocument=previousDoc;} catch(ignore){}",
-    "    app.preferences.rulerUnits=previousUnits; app.displayDialogs=previousDialogs;",
-    "  }",
-    "})();",
-  ].join("\n");
-}
-
-module.exports = { buildMenuScript, buildWritebackJsx, jsString };
+}`; }
+module.exports = { placementHelpers, commonHelpers, setFeather, buildMenuScript, buildWritebackJsx, jsString };

@@ -67,9 +67,10 @@ async function main() {
       ),
     );
     const cases = [
-      { edge: 100, deep: 100 },
-      { edge: 100, deep: 0 },
       { edge: 0, deep: 100 },
+      { edge: 65, deep: 0 },
+      { edge: 100, deep: 0 },
+      { edge: 25, deep: 0 },
       { edge: 0, deep: 0 },
     ];
     async function capture(id, options = {}) {
@@ -110,6 +111,14 @@ async function main() {
         out=[app.activeDocument.id,d.layers.length,d.channels.length,c.width.as("px"),c.height.as("px")].join("|");`);
       console.log("copy", copyReport);
       assert.equal(copyReport, a + "|1|3|500|500");
+      if (fusion.deep) {
+        const {script} = require("../src/main/core/placeholder");
+        const cfg = {name:"◌ 正在编辑中",doc:a,before:host.historyId};
+        const marker=JSON.parse(await jsx("progress",`out=(function(){${script(cfg)}})();`));
+        assert(marker.layer && marker.after!==cfg.before);
+        assert.equal(await jsx("remove-progress",`out=(function(){${script({...cfg,...marker})}})();`),String(cfg.before));
+        assert.equal(await probe("after-progress"),before);
+      }
       const r = await bridge._writeValidated(
         {
           host,
@@ -123,7 +132,7 @@ async function main() {
       );
       console.log(id, r.status, r.detail);
       assert(r.ok);
-      assert(r.verified && r.groupId && r.groupMask);
+      assert(r.verified && !r.groupId && !r.groupMask);
       assert.equal(r.createdLayers.length, 2);
       assert(r.createdLayers.every(l => l.smartObject && l.edgeMask));
       assert.deepEqual(r.createdLayers.map(l => l.visible), [true,false]);
@@ -135,43 +144,25 @@ async function main() {
         "read-" + id,
         "var d=doc(" +
           a +
-          ');app.activeDocument=d;var g=d.layerSets[0];function mask(l){var r=new ActionReference();r.putIdentifier(charIDToTypeID("Lyr "),l.id);return executeActionGet(r).getBoolean(stringIDToTypeID("hasUserMask"));}out=[Number(g.layers[0].visible)+Number(g.layers[1].visible),d.channels.length,g.layers.length,mask(g),mask(g.layers[0]),mask(g.layers[1]),g.layers[0].kind===LayerKind.SMARTOBJECT,g.layers[1].kind===LayerKind.SMARTOBJECT,d.selection.bounds[0].as("px")].join("|");var c=d.duplicate(TITLE+"-check",true);c.saveAs(new File(' +
+          ');app.activeDocument=d;var g=d;function mask(l){var r=new ActionReference();r.putIdentifier(charIDToTypeID("Lyr "),l.id);return executeActionGet(r).getBoolean(stringIDToTypeID("hasUserMask"));}out=[Number(g.layers[0].visible)+Number(g.layers[1].visible),d.channels.length,g.layers.length,d.layerSets.length,mask(g.layers[0]),mask(g.layers[1]),g.layers[0].kind===LayerKind.SMARTOBJECT,g.layers[1].kind===LayerKind.SMARTOBJECT,d.selection.bounds[0].as("px")].join("|");var c=d.duplicate(TITLE+"-check",true);var opt=new ExportOptionsSaveForWeb();opt.format=SaveDocumentType.PNG;opt.PNG8=false;opt.transparency=true;c.exportDocument(new File(' +
           JSON.stringify(png) +
-          '),new PNGSaveOptions(),true,Extension.LOWERCASE);c.close(SaveOptions.DONOTSAVECHANGES);app.activeDocument=d;d.activeHistoryState=d.historyStates[d.historyStates.length-2];out+="|"+d.layerSets.length;',
+          '),ExportType.SAVEFORWEB,opt);c.close(SaveOptions.DONOTSAVECHANGES);app.activeDocument=d;d.activeHistoryState=d.historyStates[d.historyStates.length-2];out+="|"+d.layerSets.length;',
       );
       console.log(val);
-      assert.equal(val, "1|3|2|true|true|true|true|true|50|0");
+      assert.equal(val, "1|3|3|0|true|true|true|true|50|0");
       const im = ops.readPng(png),
         at = (x, y = 300) => im.data[4 * (y * 600 + x)];
-      const ramp = (d, w) => {
-        const t = Math.min(1, d / Math.max(0.01, w));
-        return t * t * (3 - 2 * t);
-      };
-      const delta = Array.from({ length: 250 }, (_, j) =>
-        Math.abs(
-          at(j + 50) -
-            Math.round(
-              255 *
-                (1 -
-                  ramp(j + 0.5, 500 * fusion.edge * 0.0009) *
-                    (0.34 + 0.66 * ramp(j + 0.5, 500 * fusion.deep * 0.0028))),
-            ),
-        ),
-      );
-      const max = Math.max(...delta);
-      console.log(
-        "max",
-        max,
-        "outside/hole/near/mid/inner/center",
-        at(49),
-        at(130, 130),
-        at(55),
-        at(72),
-        at(120),
-        at(300),
-      );
-      assert(at(49) === 255 && at(130, 130) === 255 && at(300) === 0);
-      if (max > 7) process.exitCode = 1;
+      console.log("feather", fusion.edge, "outside/hole/near/center", at(49),at(130,130),at(52),at(300));
+      assert.equal(at(49), 255);
+      assert.equal(at(300), 0);
+      if (!fusion.edge) {
+        assert.equal(at(130,130),255);
+        if (fusion.deep) assert(at(52)>130 && at(52)<200);
+        else assert.equal(at(52),0);
+      } else {
+        assert(at(130,130)>at(300));
+        assert(at(52)>at(300));
+      }
     }
     assert.equal(await probe("rollback"), before);
     const failFile = path.join(dir, "missing.png");

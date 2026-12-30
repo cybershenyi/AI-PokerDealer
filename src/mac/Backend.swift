@@ -1,4 +1,28 @@
 import Foundation
+import CFNetwork
+
+// Finder launches do not inherit the proxy preferences used by Safari.
+func backendEnvironment() -> [String: String] {
+  var env = cleanEnvironment()
+  if let config = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
+    config["HTTPSEnable"] as? Int == 1,
+    let host = config["HTTPSProxy"] as? String, !host.isEmpty,
+    let port = config["HTTPSPort"] as? Int, (1...65535).contains(port),
+    env["HTTPS_PROXY"] == nil, env["https_proxy"] == nil
+  {
+    var proxy = URLComponents()
+    proxy.scheme = "http"
+    proxy.host = host
+    proxy.port = port
+    env["HTTPS_PROXY"] = proxy.string
+    let exceptions = config["ExceptionsList"] as? [String] ?? []
+    let existing = env["no_proxy"] ?? env["NO_PROXY"] ?? ""
+    env["NO_PROXY"] = (exceptions + ["localhost", "127.0.0.1", "[::1]", existing]).joined(separator: ",")
+    env.removeValue(forKey: "no_proxy")
+  }
+  env["NODE_USE_ENV_PROXY"] = "1"
+  return env
+}
 
 let resources = Bundle.main.resourceURL!
 let executable = Bundle.main.executableURL!
@@ -40,7 +64,7 @@ final class Backend {
     task.executableURL = node
     task.arguments = [resources.appendingPathComponent("src/main/index.js").path]
     task.currentDirectoryURL = resources
-    task.environment = cleanEnvironment()
+    task.environment = backendEnvironment()
     task.standardInput = input
     task.standardOutput = output
     task.standardError = FileHandle.standardError

@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const filename = "AIPokerDealer.plugin";
 const parent = "/Library/Application Support/Adobe/Plug-Ins/CC";
 const dest = path.join(parent, filename);
@@ -20,18 +20,30 @@ const verifier = (file) =>
     ],
     { stdio: "ignore" },
   );
+// The timestamp in the signature envelope changes on each signed build.
+// Compare the verified, signed code and its publisher instead of the envelope.
+function signedIdentity(file) {
+  verifier(file);
+  const result = spawnSync("/usr/bin/codesign", ["-d", "--verbose=4", file], {
+    encoding: "utf8",
+  });
+  if (result.status !== 0) throw Error("无法读取插件签名");
+  const team = /^TeamIdentifier=([A-Z0-9]+)$/m.exec(result.stderr)?.[1];
+  const hash = /^CandidateCDHashFull sha256=([a-f0-9]{64})$/m.exec(result.stderr)?.[1];
+  if (!team || !hash) throw Error("插件签名信息不完整");
+  return team + "/" + hash;
+}
 function matches() {
   try {
+    if (fs.lstatSync(dest).isSymbolicLink()) return false;
     for (const name of [
       "Info.plist",
-      "MacOS/AIPokerDealer",
       "Resources/AIPokerDealer.rsrc",
     ]) {
       const read = (f) => fs.readFileSync(path.join(f, "Contents", name));
       if (!read(source).equals(read(dest))) return false;
     }
-    verifier(dest);
-    return true;
+    return signedIdentity(source) === signedIdentity(dest);
   } catch {
     return false;
   }
