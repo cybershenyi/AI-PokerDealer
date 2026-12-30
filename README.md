@@ -7,14 +7,6 @@
 
 同一张照片，到底哪个模型修得更自然？我把常用的模型做成了一副牌。想试哪几个，就把哪几张翻到正面。每个模型的返图都会对准原来的选区，开关图层就能比较。
 
-## 想在编辑器里直接发牌？首推 PhotoCraft Station 😁
-
-**[下载 PhotoCraft Station（PCS）](https://github.com/cybershenyi/PhotoCraft-Station/releases/latest)**　·　[看看工作区](https://github.com/cybershenyi/PhotoCraft-Station#readme)
-
-我把 **AI 发牌手** 和 **AI 创作台** 都做进了 PCS 这款开源修图软件。直接在画布上圈选、发牌，每张返图单独放一层。挑好一张，接着改字、排版、导出，省去了单独装插件和来回切窗口的麻烦。
-
-我维护的另一款开源编辑器 **[Patchy Station（PS）](https://github.com/cybershenyi/Patchy-Station/releases/latest)** 也内置了 AI 发牌手，欢迎下载体验。两款编辑器都支持 **Windows 和 macOS**，使用云端模型时需要自己的 API Key。
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dealer-dark.png">
   <img src="assets/readme/dealer-light.png" width="100%" alt="AI 发牌手独立版的四席牌桌，左边设置选区与融合，中央选择模型，底部填写共享提示词和添加参考图">
@@ -130,6 +122,14 @@ npm start
 [Mac 窗口](src/mac) · [Photoshop 插件](src/photoshop) · [任务与模型](src/main) · [界面](src/renderer) · [测试](tests)
 
 [反馈问题](https://github.com/cybershenyi/AI-PokerDealer/issues)时，请附上应用版本、操作系统、Photoshop 版本和复现步骤。请勿上传 API Key、配置目录、原始客户文档或未脱敏的任务记录。
+
+## 想在编辑器里直接发牌？首推 PhotoCraft Station 😁
+
+**[下载 PhotoCraft Station（PCS）](https://github.com/cybershenyi/PhotoCraft-Station/releases/latest)**　·　[看看工作区](https://github.com/cybershenyi/PhotoCraft-Station#readme)
+
+我把 **AI 发牌手** 和 **AI 创作台** 都做进了 PCS 这款开源修图软件。直接在画布上圈选、发牌，每张返图单独放一层。挑好一张，接着改字、排版、导出，省去了单独装插件和来回切窗口的麻烦。
+
+我维护的另一款开源编辑器 **[Patchy Station（PS）](https://github.com/cybershenyi/Patchy-Station/releases/latest)** 也内置了 AI 发牌手，欢迎下载体验。两款编辑器都支持 **Windows 和 macOS**，使用云端模型时需要自己的 API Key。
 
 ## 许可与署名
 
