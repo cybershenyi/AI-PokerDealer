@@ -9,7 +9,7 @@
 </p>
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 <p align="center"><strong>Make one selection in Photoshop, write one prompt and compare edits from up to eight AI models.</strong></p>
-<p align="center"><a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest">Download the latest release</a> · macOS 13+ (Apple silicon) · Windows x64</p>
+<p align="center"><a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest">Download the latest release</a> · macOS 13+ (Apple silicon) · Windows x64 · <a href="https://github.com/cybershenyi/AI-PokerDealer/issues">Report an issue</a></p>
 
 AI Dealer brings the multi-model editing workflow from [PhotoCraft Station (PCS)](https://github.com/cybershenyi/PhotoCraft-Station) and [Patchy Station (PS)](https://github.com/cybershenyi/Patchy-Station) to Photoshop. Flip a card for each model you want to try, compare the results, then place your favorites back into the original document.
 
@@ -131,56 +131,6 @@ MCP uses standard input/output and local sockets or named pipes. Connected clien
 Mac stores manually entered keys in Keychain. Keys are masked in Settings. Copying a key puts it on the system clipboard. Choose the custom model option to enter a model ID manually.
 
 Capturing and previewing do not start cloud generation. Submitting sends the prompt, relevant images and references to the selected providers. **Local edits send the bounding rectangle of the selection, which can include pixels outside its outline.** Check for sensitive content first. Providers may charge for requests already sent even if you cancel.
-
-## Build from source
-
-### Windows x64
-
-The C++17 Win32 host uses the system WebView2 runtime. End users need neither Node.js nor Electron. Cross-build on macOS with Node.js and Xcode command line tools. The dependency script downloads and verifies LLVM-MinGW, the WebView2 SDK and nlohmann/json.
-
-```sh
-bash scripts/windows-deps.sh
-node scripts/pack-win.js
-```
-
-Copy the entire `build/win-native/AI-Dealer` folder to Windows and launch `AI-Dealer.exe`. To compress card assets first, run `npx --no-install electron scripts/pack-art.cjs` before packaging. Run simulated UI tests with `npx --no-install electron tests/native-win.cjs`. On Windows, `AI-Dealer.exe --self-test` checks the loader, key encryption and decryption, and resources. Exit code 0 means success.
-
-Configure Windows keys separately. Photoshop must be running for COM capture and placement. MCP uses a named pipe and `--mcp-stdio`. WebView2, Photoshop integration and live model requests still need native Windows testing.
-
-### Mac
-
-The Mac app uses Swift, AppKit, system WebKit and a separately signed Node.js backend. Electron supports development and cross-platform testing. Use an Apple silicon Mac, Node.js 22 or newer, npm and Xcode with Swift, Clang and Rez.
-
-```sh
-git clone https://github.com/cybershenyi/AI-PokerDealer.git
-cd AI-PokerDealer
-npm ci
-mkdir -p build
-npm start
-```
-
-Development mode runs the main window and detached panel. Verify the AppKit side icon in the installed Mac app.
-
-<details>
-<summary>Tests, signing and packaging</summary>
-
-| Command | Purpose |
-| --- | --- |
-| `npm test` | Queue, protocols, MCP and window interactions. Requires a graphical desktop and the Codex CLI. |
-| `npm run test:mac` | WebKit tests for themes, cards, snapping, blending and MCP. |
-| `npm run test:bridge` | Controls Photoshop using local PCS test settings. Model responses are mocked unless you explicitly enable a paid request with `LIVE_SEEDREAM_ONCE=1`. |
-| `node tests/autoPhotoshop.cjs` | Automatic capture, cross-document placement and Smart Objects. |
-| `node tests/fusionPhotoshop.cjs` | Five blend strengths, selection holes and single-layer masks. |
-| `npm run pack:mac` | Build the signed arm64 app and plugin. See `build/latest` and `build/AIPokerDealer.ccx`. |
-| `zsh scripts/dmg.sh` | Build and verify the DMG. See `build/dmg-path`. |
-
-Packaging requires a Developer ID Application certificate in Keychain. The build verifies the official Node.js 22.24.0 arm64 archive, installs Adobe UXP packaging tools as needed and signs with Hardened Runtime and a secure timestamp.
-
-</details>
-
-[Mac windows](src/mac) · [Photoshop integration](src/photoshop) · [Jobs and models](src/main) · [UI](src/renderer) · [Tests](tests)
-
-When [reporting an issue](https://github.com/cybershenyi/AI-PokerDealer/issues), include the app, OS and Photoshop versions and steps to reproduce. Omit API keys, configuration folders, original client documents and unredacted job records.
 
 ## Prefer an editor with AI Dealer built in?
 

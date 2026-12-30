@@ -9,7 +9,7 @@
 </p>
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 <p align="center"><strong>在 Photoshop 里圈一次选区，写一句提示词，让多个 AI 模型各修一版。</strong></p>
-<p align="center"><a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest">下载最新版</a>　·　macOS 13+（Apple 芯片）　·　Windows x64</p>
+<p align="center"><a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest">下载最新版</a>　·　macOS 13+（Apple 芯片）　·　Windows x64 · <a href="https://github.com/cybershenyi/AI-PokerDealer/issues">反馈问题</a></p>
 
 AI 发牌手把 [PhotoCraft Station（PCS）](https://github.com/cybershenyi/PhotoCraft-Station) 和 [Patchy Station（PS）](https://github.com/cybershenyi/Patchy-Station) 的多模型修图功能带到了 Photoshop。圈一次选区，写一句提示词，翻开几张牌，让不同模型各修一版。挑中喜欢的结果，直接放回原图。
 
@@ -124,57 +124,6 @@ AI 发牌手把 [PhotoCraft Station（PCS）](https://github.com/cybershenyi/Pho
 MCP 通过标准输入输出和本地套接字通信。已连接的客户端能取图、查看缩略图和任务、停止任务。由 MCP 发起的生成、复制选区或置入仍需在本机确认。请只连接你信任的客户端。
 
 Mac 版把手填的密钥保存在系统钥匙串中。设置里默认以星号显示，点「显示」可查看，点「复制」会将密钥放到系统剪贴板。需要手填模型 ID 时，在模型列表里选择「自定义模型…」。取图和预览不会触发云端生成。提交时会将提示词、相关图像和参考图发送给所选服务商。**局部编辑发送的是选区的外接矩形，可能包含选区轮廓以外的像素。** 请先检查画面中的敏感内容。已发出的请求即使取消也可能计费。
-
-## 源码构建
-
-### Windows x64 开发预览
-
-Windows 分支使用 C++17、Win32 和系统 WebView2。运行时不需要安装 Node.js 或 Electron。当前交叉构建环境为 macOS，需安装 Node.js、Xcode 命令行工具。首次准备时会下载并校验 LLVM-MinGW、WebView2 SDK 和 nlohmann/json。
-
-```sh
-bash scripts/windows-deps.sh
-node scripts/pack-win.js
-```
-
-复制整个 `build/win-native/AI-Dealer` 文件夹到 Windows，在解压后的目录中启动 `AI-Dealer.exe`。如需压缩卡牌资源，先在开发机运行 `npx --no-install electron scripts/pack-art.cjs` 后再打包。界面模拟测试使用 `npx --no-install electron tests/native-win.cjs`。Windows 本机可运行 `AI-Dealer.exe --self-test` 检查加载器、密钥加解密和资源，退出码 0 表示通过。
-
-Windows 版从运行中的 Photoshop COM 接口取图和置入。需单独配置 API 密钥。MCP 通过本机命名管道和 `--mcp-stdio` 通信，默认关闭。当前仍需在 Windows 真机验证 WebView2、Photoshop 联动及真实模型请求。
-
-### Mac
-
-
-Mac 版采用 Swift、AppKit 和系统 WebKit，应用内包含单独签名的 Node.js 后台程序。Electron 用于桌面开发和跨平台测试。准备 Apple 芯片 Mac、Node.js 22 或更新版、npm 和包含 Swift、Clang、Rez 的 Xcode 工具链。
-
-```sh
-git clone https://github.com/cybershenyi/AI-PokerDealer.git
-cd AI-PokerDealer
-npm ci
-mkdir -p build
-npm start
-```
-
-开发模式可调试主窗口和拆出的贴边面板。Photoshop 右侧跟随图标由 AppKit 控制，请在安装后的 Mac 应用中验证。
-
-<details>
-<summary>运行测试、构建应用和 DMG</summary>
-
-| 命令 | 用途 |
-| --- | --- |
-| `npm test` | 验证任务队列、模型协议、MCP 和窗口交互。需要图形桌面及本机 Codex CLI。 |
-| `npm run test:mac` | 通过 WebKit 检查浅色和深色主题、翻牌、工具窗吸附、融合设置及 MCP 菜单。 |
-| `npm run test:bridge` | 驱动真实 Photoshop 创建测试文档，依赖本机 PCS 测试配置。默认模拟模型响应。只有显式设置 `LIVE_SEEDREAM_ONCE=1` 才会尝试真实付费生成。 |
-| `node tests/autoPhotoshop.cjs` | 使用本地测试图验证自动取图、跨文档置入和智能对象。 |
-| `node tests/fusionPhotoshop.cjs` | 在 Photoshop 验证五组融合强度、选区孔洞和单层蒙版。 |
-| `npm run pack:mac` | 构建签名的 arm64 应用及联动插件，应用路径见 `build/latest`，可选面板见 `build/AIPokerDealer.ccx`。 |
-| `zsh scripts/dmg.sh` | 将已签名应用制作成 DMG 并验证，输出路径见 `build/dmg-path`。 |
-
-打包需要钥匙串中的 Developer ID Application 证书。构建脚本下载并校验 Node.js 22.24.0 官方 arm64 归档，按需安装 Adobe 的 UXP 打包工具，签名时启用 Hardened Runtime 和安全时间戳。
-
-</details>
-
-[Mac 窗口](src/mac) · [Photoshop 插件](src/photoshop) · [任务与模型](src/main) · [界面](src/renderer) · [测试](tests)
-
-[反馈问题](https://github.com/cybershenyi/AI-PokerDealer/issues)时，请附上应用版本、操作系统、Photoshop 版本和复现步骤。请勿上传 API Key、配置目录、原始客户文档或未脱敏的任务记录。
 
 ## 想在编辑器里直接发牌？首推 PhotoCraft Station 😁
 
