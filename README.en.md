@@ -59,16 +59,11 @@ Open **API setup**, choose a provider and save your own API key. Start with one 
 
 Presets include OpenAI, Gemini, Doubao and Qwen. To add a compatible endpoint, choose its protocol and enter the HTTPS base URL and model ID. Your provider and account determine availability and pricing.
 
-### 3. Turn a ceramic mug into a glass mug
+### 3. Submit an edit
 
-1. Open an 8-bit RGB photo in Photoshop and select the mug. Automatic capture is on by default. Stay in the original document.
-2. Choose **Edit** in AI Dealer. Pick 4, 6 or 8 seats. Flip cards face up, choose a model and request 1–4 images per card. Click the provider name or right-click a card to change providers. Click the empty frame or the check mark to turn a card off.
-3. All active cards share one prompt and the same references. Try this prompt.
-
-   > Replace the ceramic mug with a clear glass mug. Keep the handle pointing the same way, preserve the lighting and shadows, and let the wood grain show through the glass.
-
-4. Check the total. Two active cards set to one image each will generate two images. **Submit edit sends the batch immediately. Your provider may charge you without another confirmation.**
-5. Track progress in **Tasks**. Eligible results are placed as separate Smart Objects in the source document by default. Toggle layer visibility to compare shadows and reflections. You can undo the whole placement in one step.
+1. Select the area you want to edit in Photoshop.
+2. Flip cards to choose models, enter a prompt and check the image count.
+3. Click **Submit edit**. **Requests are sent immediately and may incur charges.**
 
 ## Compare results
 
@@ -82,7 +77,7 @@ The viewer remembers your last comparison mode. It starts with the original Phot
 
 ## Refine a result
 
-1. Choose **Edit further** to use a result as the new base. The prompt clears. Try “Add a blue coaster under the mug and keep the glass and lighting unchanged.” Keep the model or switch to another.
+1. Choose **Edit further** to use the result as your new base. Enter a new prompt and keep the same model or try another.
 2. Choose **Use as reference** to borrow another image’s style while keeping the current base and prompt.
 3. Return to a previous round to try another direction. Exit refinement to restore your original prompt, references and mode.
 
