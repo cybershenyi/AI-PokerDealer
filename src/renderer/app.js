@@ -1025,6 +1025,7 @@ function mcpControls(s) {
   return `<small>${tr("通过 MCP 提交付费任务或置入 Photoshop 前，都会请你确认。")}</small>
   <div class="connectionBox">
     ${toggle(s.enabled ? "mcp:disable" : "mcp:enable", tr("启用 MCP 服务"), s.enabled)}
+    ${s.enabled && typeof s.allowWake === "boolean" ? toggle(s.allowWake ? "mcp:wake-off" : "mcp:wake-on", tr("允许 MCP 后台唤醒"), s.allowWake) : ""}
     <div class="line" role="status">${mcpIndicator()}${s.enabled && s.connected && count > 0 ? `<small>· ${count} ${tr("个客户端")}</small>` : ""}${btn("mcp:status", tr("刷新状态"), "push flat")}</div>
     <small>${tr("服务名")}　<code>${esc(s.serverName)}</code></small>
   </div>
@@ -1042,7 +1043,7 @@ function railControls(s) {
     return `<small>${tr("安装 Mac 版后可启用 Photoshop 右侧图标。")}</small>`;
   return `<div class="connectionBox">
     ${toggle(s.enabled ? "rail:disable" : "rail:enable", tr("显示 Photoshop 右侧图标"), s.enabled)}
-    <small>${tr("安装联动插件后，开启右侧图标也会让 AI 发牌手随 Photoshop 启动。单击图标可展开或收起工具，拖动可调整位置。")}</small>
+    ${toggle(s.startup ? "rail:startup-off" : "rail:startup-on", tr("随 Photoshop 启动 AI 发牌手"), s.startup)}
     ${btn("rail:reset", tr("恢复默认位置"), "", !s.enabled)}
     <hr>
     ${toggle(s.login ? "rail:login-off" : "rail:login-on", tr("登录 Mac 时在后台启动 AI 发牌手"), s.login)}
@@ -1101,7 +1102,7 @@ function pluginSetup() {
     <div class="connectionBox">
       ${hostInfo}
       <span>${tr("文件")} → ${tr("自动")} → ${tr("AI 发牌手 · 牌桌 / 图像工具")}</span>
-      <small>${tr("授权安装后，插件会在")}「${tr("脚本事件管理器")}」${tr("中注册启动和选区事件。开启")}「${tr("显示 Photoshop 右侧图标")}」${tr("即可随 Photoshop 启动。")}</small>
+      <small>${tr("授权安装后，插件会在")}「${tr("脚本事件管理器")}」${tr("中注册启动和选区事件。开启")}「${tr("随 Photoshop 启动 AI 发牌手")}」${tr("即可随 Photoshop 启动。")}</small>
       ${message ? `<span role="status">${esc(message)}</span>` : ""}
       ${ps?.running && restartRequired ? `<small>${tr("重启时 Photoshop 会提示保存未保存的文档。")}</small>` : ""}
       <div class="line">

@@ -98,7 +98,7 @@ function openWindow(view = "dealer", float = false) {
   const width = Math.min(area.width, saved.width || (float ? 358 : 1180)),
     height = Math.min(area.height, saved.height || (float ? 790 : 820));
   const w = new BrowserWindow({
-    title: "AI发牌手 · 1.0.0",
+    title: "AI发牌手 · 1.0.1",
     width,
     height,
     x: Math.max(
@@ -233,6 +233,9 @@ ipcMain.handle("ui:mcp", (_, action) => {
   switch (action) {
     case "status":
       return mcp.status();
+    case "wake-on":
+    case "wake-off":
+      return mcp.setWake(action === "wake-on");
     case "configure":
       return mcp.configure();
     case "enable":
@@ -247,9 +250,15 @@ ipcMain.handle("ui:mcp", (_, action) => {
   }
 });
 ipcMain.handle("ui:rail", async (_, action) => {
-  const result = rail ? await rail.act(action) : { available: false };
-  if (["enable", "disable"].includes(action)) follow.flags();
-  return result;
+  if (!rail) return { available: false };
+  const startup = action === "startup-on" || action === "startup-off";
+  const result = await rail.act(startup ? "status" : action);
+  if (startup) {
+    store.set("settings.launchWithPhotoshop", action === "startup-on");
+    follow.flags();
+    bus({ type: "rail" });
+  }
+  return { ...result, startup: store.get("settings.launchWithPhotoshop") === true };
 });
 let approving = false;
 async function approve(title, detail) {

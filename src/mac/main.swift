@@ -265,7 +265,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     let w = NSWindow(
       contentRect: rect, styleMask: [.titled, .closable, .resizable, .miniaturizable],
       backing: .buffered, defer: false)
-    w.title = floating ? "AI发牌手" : "AI 发牌手 · 1.0.0 · 100002"
+    w.title = floating ? "AI发牌手" : "AI 发牌手 · 1.0.1"
     w.isReleasedWhenClosed = false
     w.delegate = self
     w.contentMinSize = floating ? NSSize(width: 312, height: 396) : NSSize(width: 830, height: 570)
@@ -419,7 +419,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         w.titlebarAppearsTransparent = true
         let shade: CGFloat = w === panel ? (dark ? 0.26 : 0.78) : (dark ? 0.216 : 0.96)
         w.backgroundColor = NSColor(srgbRed: shade, green: shade, blue: shade, alpha: 1)
-        w.title = w === panel ? title : title + " · 1.0.0 · 100002"
+        w.title = w === panel ? title : title + " · 1.0.1"
         replyHandler(true, nil)
         return
       }

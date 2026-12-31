@@ -29,7 +29,7 @@ function paths(root) {
         crypto.createHash("sha256").update(dir).digest("hex").slice(0, 24) +
         ".sock",
     );
-  return { dir, socket, key: path.join(dir, "enabled") };
+  return { dir, socket, wake: path.join(dir, "allow-wake"), key: path.join(dir, "enabled") };
 }
 
 // Only local, explicitly enabled installations have this capability file.
@@ -78,6 +78,99 @@ async function launchHost() {
   } else throw Error("请先启动 AI 发牌手");
 }
 
+async function connect(p) {
+  const socket = net.createConnection(p.socket);
+  try {
+    await require("node:events").once(socket, "connect");
+    return socket;
+  } catch (e) {
+    socket.destroy();
+    if (["ECONNREFUSED", "ENOENT"].includes(e.code)) return null;
+    throw e;
+  }
+}
+
+// Discovery works with the desktop closed. Only a validated tool call may
+// start it. Never replay a request after a disconnect (it may be billable).
+function standby(p, key, finish) {
+  const { create, valid } = require("./mcpTools");
+  const { tools } = create({});
+  const pending = new Map();
+  let opening, host, sequence = 0, closed = false;
+  const failure = (text) => ({ isError: true, content: [{ type: "text", text }] });
+  function active() {
+    try {
+      return !closed && readKey(p) === key;
+    } catch {
+      return false;
+    }
+  }
+  function request(method, params) {
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      host.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  }
+  async function open() {
+    let socket = await connect(p);
+    if (!socket) {
+      if (!active() || !fs.existsSync(p.wake)) return false;
+      await launchHost();
+      const deadline = Date.now() + 8500;
+      while (!socket && Date.now() < deadline && active()) {
+        await delay(120);
+        socket = await connect(p);
+      }
+    }
+    if (!socket) throw Error("Host unavailable");
+    if (closed) { socket.destroy(); return false; }
+    host = socket;
+    socket.on("error", () => socket.destroy());
+    socket.on("close", () => {
+      host = null;
+      for (const item of pending.values()) item.reject();
+      pending.clear();
+    });
+    const lines = require("node:readline").createInterface({ input: socket });
+    lines.on("error", () => socket.destroy());
+    lines.on("line", line => {
+      try {
+        const response = JSON.parse(line);
+        const item = pending.get(response.id);
+        if (!item) return;
+        pending.delete(response.id);
+        if (response.error) item.reject();
+        else item.resolve(response.result);
+      } catch { socket.destroy(); }
+    });
+    socket.write(key + "\n");
+    await request("initialize", { protocolVersion: versions[0] });
+    return true;
+  }
+  async function call(name, args) {
+    if (!valid(tools.find(t => t.name === name).inputSchema, args))
+      return failure("参数不符合工具定义。");
+    if (!active()) return failure("请重新连接 MCP。");
+    if (!opening && !host) opening = open().finally(() => { opening = null; });
+    if (opening && !(await opening))
+      return failure("请先手动打开 AI 发牌手，或在 MCP 设置中允许后台唤醒。");
+    return request("tools/call", { name, arguments: args });
+  }
+  const io = require("node:stream").Duplex.from({
+    readable: process.stdin, writable: process.stdout,
+  });
+  io.once("finish", shutdown);
+  io.once("close", shutdown);
+  function shutdown() {
+    if (closed) return;
+    closed = true;
+    host?.destroy();
+    finish(0);
+  }
+  serve(io, null, tools, call, () => {});
+}
+
 async function stdio() {
   const app =
     process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE
@@ -95,24 +188,8 @@ async function stdio() {
       require("./platform").platform().appSupportDir();
     const p = paths(root);
     const key = readKey(p);
-    let socket;
-    const deadline = Date.now() + 8500;
-    for (let i = 0; ; i++) {
-      try {
-        socket = net.createConnection(p.socket);
-        await require("node:events").once(socket, "connect");
-        break;
-      } catch (e) {
-        if (
-          !["ECONNREFUSED", "ENOENT"].includes(e.code) ||
-          Date.now() >= deadline
-        )
-          throw e;
-        if (!i) await launchHost();
-        await delay(120);
-        if (!fs.existsSync(p.key)) throw Error("MCP 已关闭");
-      }
-    }
+    const socket = await connect(p);
+    if (!socket) return standby(p, key, finish);
     socket.on("error", () => finish(1));
     socket.on("close", () => finish(process.exitCode || 0));
     for (const stream of [process.stdin, process.stdout])
@@ -128,7 +205,7 @@ async function stdio() {
 
 function serve(socket, key, tools, call, initialized) {
   let buffer = "",
-    authorized = false,
+    authorized = key === null,
     ready = false,
     ended = false;
   const pending = new Set(),
@@ -204,7 +281,7 @@ function serve(socket, key, tools, call, initialized) {
       if (ended && !pending.size) socket.end();
     }
   }
-  socket.setTimeout(5000, () => socket.destroy());
+  if (!authorized) socket.setTimeout(5000, () => socket.destroy());
   socket.on("error", () => socket.destroy());
   socket.setEncoding("utf8").on("data", (chunk) => {
     buffer += chunk;
@@ -348,6 +425,7 @@ function start({ store, tools, call, bus = () => {} }) {
     serverName,
     ...config,
     enabled: !!server,
+    allowWake: !!server && fs.existsSync(p.wake),
     configured,
     connected: clients.size > 0,
     clients: clients.size,
@@ -364,11 +442,13 @@ function start({ store, tools, call, bus = () => {} }) {
     if (process.platform !== "win32" && Buffer.byteLength(p.socket) > 103)
       throw Error("MCP 本机连接路径过长");
     fs.mkdirSync(p.dir, { mode: 0o700, recursive: true });
-    if (!fs.existsSync(p.key))
+    if (!fs.existsSync(p.key)) {
+      fs.rmSync(p.wake, { force: true });
       fs.writeFileSync(p.key, crypto.randomBytes(32).toString("hex"), {
         mode: 0o600,
         flag: "wx",
       });
+    }
     const key = readKey(p);
     if (process.platform !== "win32" && fs.existsSync(p.socket)) {
       const existing = fs.lstatSync(p.socket);
@@ -398,6 +478,15 @@ function start({ store, tools, call, bus = () => {} }) {
     host.unref();
     server = host;
   }
+  function setWake(enabled) {
+    if (enabled === true) {
+      if (!server) throw Error("请先启用 MCP 服务");
+      if (!fs.existsSync(p.wake))
+        fs.writeFileSync(p.wake, "", { mode: 0o600, flag: "wx" });
+    } else fs.rmSync(p.wake, { force: true });
+    changed();
+    return status();
+  }
   function toggle(enabled) {
     revision++;
     error = "";
@@ -408,6 +497,7 @@ function start({ store, tools, call, bus = () => {} }) {
     else {
       fs.mkdirSync(p.dir, {mode:0o700,recursive:true});
       fs.writeFileSync(path.join(p.dir,"mcp.off"), "", {mode:0o600});
+      fs.rmSync(p.wake, { force: true });
       stop();
       fs.rmSync(p.key, { force: true });
     }
@@ -467,7 +557,7 @@ function start({ store, tools, call, bus = () => {} }) {
       }
     })
     .catch(() => {});
-  return { status, configure, copy, toggle };
+  return { status, configure, copy, toggle, setWake };
 }
 
 module.exports = { stdioMode, stdio, start };

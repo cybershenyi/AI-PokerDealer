@@ -39,7 +39,7 @@ template <class I, class F> ComPtr<I> callback(F f) {
   p.Attach(h);
   return p;
 }
-const wchar_t *title = L"AI 发牌手 · 1.0.0";
+const wchar_t *title = L"AI 发牌手 · 1.0.1";
 ComPtr<ICoreWebView2Environment> env;
 struct View {
   HWND h = nullptr;
@@ -315,7 +315,7 @@ J invoke(View &v, string c, J &a) {
   if (c == "ui:appearance") {
     BOOL dark = a.at(0);
     DwmSetWindowAttribute(v.h, 20, &dark, sizeof(dark));
-    SetWindowTextW(v.h, wide(a.at(1).get<string>() + (&v == &panel ? "" : " · 1.0.0")).c_str());
+    SetWindowTextW(v.h, wide(a.at(1).get<string>() + (&v == &panel ? "" : " · 1.0.1")).c_str());
     return true;
   }
   if (c == "ui:releasePage") {

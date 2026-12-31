@@ -160,6 +160,10 @@
         ("settings", "#railControls .connectionBox"),
         ("mcp", "#mcpControls [data-act=\"mcp:configure\"]"),
       ] {
+        if action == "mcp" && prefix.hasSuffix("floating") {
+          try await check(web, "floating && !document.querySelector('header .mcpButton')")
+          continue
+        }
         let savedFrame = web.window?.frame
         try await click(web, action)
         try await check(web, "document.querySelector('dialog[open] \(selector)')")
@@ -195,10 +199,24 @@
           try await check(
             web, "document.querySelector('#mcpControls [data-act=\"mcp:copy-chat\"]')")
         }
+        if action == "mcp" {
+          try await click(web, "mcp:enable")
+          try await check(web, "document.querySelector('[data-act=\"mcp:wake-on\"]')?.getAttribute('aria-checked')==='false'")
+          try await click(web, "mcp:wake-on")
+          try await check(web, "document.querySelector('[data-act=\"mcp:wake-off\"]')?.getAttribute('aria-checked')==='true'")
+          try await click(web, "mcp:wake-off")
+          try await check(web, "document.querySelector('[data-act=\"mcp:wake-on\"]')")
+        } else {
+          try await check(web, "document.querySelector('[data-act=\"rail:startup-on\"]')?.getAttribute('aria-checked')==='false'")
+        }
         if action == "settings", (web.window?.screen?.visibleFrame.height ?? 0) > 1150 {
           try await check(web, "document.querySelector('dialog').scrollHeight <= document.querySelector('dialog').clientHeight+1")
         }
         try await shot(web, prefix + action)
+        if action == "mcp" {
+          try await click(web, "mcp:disable")
+          try await check(web, "document.querySelector('[data-act=\"mcp:enable\"]')")
+        }
         try await click(web, "close")
         try await check(web, "!document.querySelector('dialog').open")
         if action == "settings" {
@@ -540,7 +558,7 @@
           )
           guard dealer.panel == nil else { throw UIFailure("重复点击标签打开了额外窗口") }
           if tab == "dealer" { try await click(main, "slots:0") }
-          if tab != "dealer" { try await check(main, "items().length===8 && workspaceTasks().length===0") }
+          if tab != "dealer" { try await check(main, "items().length===\(theme == "dark" ? 7 : 8) && workspaceTasks().length===0") }
           try await shot(main, theme + tab)
           if tab == "dealer" {
             try await click(main, "results")

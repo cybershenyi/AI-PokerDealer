@@ -13,7 +13,7 @@ async function callTool(name,a){
  return {content:[{type:"image",mimeType:"image/png",data:draw(draw(p),Math.max(1,Math.round(p.width*k)),Math.max(1,Math.round(p.height*k))).toDataURL().split(",")[1]}]};
  };
  switch(name){
- case "get_status":return ok({version:"1.0.0",host:info(host),running:s.tasks.filter(t=>["queued","generating"].includes(t.status)).length});
+ case "get_status":return ok({version:"1.0.1",host:info(host),running:s.tasks.filter(t=>["queued","generating"].includes(t.status)).length});
  case "list_models":return ok({providers:await Promise.all(s.providers.map(async p=>({id:p.id,name:p.name,models:p.models,configured:!!await native("settings:hasKey",p.id)})))});
  case "list_jobs":return ok({tasks:s.tasks.filter(t=>(!a.taskId||t.id===a.taskId)&&(!a.batchId||t.batchId===a.batchId)).slice(0,a.limit||32).map(job)});
  case "show_window":await native("show",a.view);return ok({});
@@ -54,7 +54,7 @@ async function callTool(name,a){
 async function rpc({request:q,seq}){
  const out={jsonrpc:"2.0",id:q.id};
  try{
- if(q.method==="initialize")out.result={protocolVersion:["2024-11-05","2025-03-26","2025-06-18","2025-11-25"].includes(q.params?.protocolVersion)?q.params.protocolVersion:"2025-06-18",capabilities:{tools:{}},serverInfo:{name:"ai_fapaishou",version:"1.0.0"}};
+ if(q.method==="initialize")out.result={protocolVersion:["2024-11-05","2025-03-26","2025-06-18","2025-11-25"].includes(q.params?.protocolVersion)?q.params.protocolVersion:"2025-06-18",capabilities:{tools:{}},serverInfo:{name:"ai_fapaishou",version:"1.0.1"}};
  else if(q.method==="ping")out.result={};
  else if(q.method==="tools/list")out.result={tools};
  else if(q.method==="tools/call")out.result=await callTool(q.params.name,q.params.arguments||{});

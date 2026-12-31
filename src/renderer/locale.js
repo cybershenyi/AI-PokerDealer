@@ -228,6 +228,8 @@ const messages = {
   "已停用": {"zh-Hant":"已停用", en:"Off", ja:"無効", ko:"꺼짐"},
   "已连接": {"zh-Hant":"已連接", en:"Connected", ja:"接続済み", ko:"연결됨"},
   "等待连接": {"zh-Hant":"等待連接", en:"Waiting", ja:"接続待ち", ko:"연결 대기"},
+  "随 Photoshop 启动 AI 发牌手": {"zh-Hant":"隨 Photoshop 啟動 AI 發牌手", en:"Start AI Dealer with Photoshop", ja:"Photoshop と同時に AI Dealer を起動", ko:"Photoshop과 함께 AI Dealer 시작"},
+  "允许 MCP 后台唤醒": {"zh-Hant":"允許 MCP 在背景喚醒", en:"Allow MCP to wake the app in the background", ja:"MCP によるバックグラウンド起動を許可", ko:"MCP 백그라운드 실행 허용"},
   "启用 MCP 服务": {"zh-Hant":"啓用 MCP 服務", en:"Enable MCP", ja:"MCP を有効化", ko:"MCP 활성화"},
   "个客户端": {"zh-Hant":"個客戶端", en:" clients", ja:"クライアント", ko:"클라이언트"},
   "刷新状态": {"zh-Hant":"刷新狀態", en:"Refresh", ja:"更新", ko:"새로고침"},

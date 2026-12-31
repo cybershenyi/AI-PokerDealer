@@ -97,7 +97,7 @@ function create({ store, bridge, bus, capture, isBusy, native }) {
     if (!available) return;
     for (const [name, value] of [
       ["selection", status().enabled],
-      ["startup", store.get("settings.psRail") !== false],
+      ["startup", store.get("settings.launchWithPhotoshop") === true],
     ]) {
       const flag = path.join(dir, name + ".on");
       if (value) fs.writeFileSync(flag, "1", { mode: 0o600 });

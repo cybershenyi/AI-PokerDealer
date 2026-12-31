@@ -20,7 +20,7 @@ AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards 
 
 *Each card represents a seat. Flip a card face up and check its model to include it in the next batch.*
 
-**Switch to English** by clicking the flag in the upper-right corner and choosing **English**. Version 1.0.0 starts in Simplified Chinese and remembers your choice.
+**Switch to English** by clicking the flag in the upper-right corner and choosing **English**. Version 1.0.1 starts in Simplified Chinese and remembers your choice.
 
 ## Compatibility and updates
 
@@ -34,7 +34,7 @@ AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards 
 
 ### 1. Connect Photoshop
 
-**Mac** — Quit any previous beta, open the DMG and drag AI发牌手 into Applications. Launch it, select your Photoshop version, install the plugin, approve the requested permissions and restart Photoshop. Apple has notarized version 1.0.0.
+**Mac** — Quit any previous beta, open the DMG and drag AI发牌手 into Applications. Launch it, select your Photoshop version, install the plugin, approve the requested permissions and restart Photoshop. Apple has notarized version 1.0.1.
 
 **Windows** — Extract the entire ZIP, start Photoshop and run `AI-Dealer.exe`. Make sure the WebView2 runtime is installed.
 
@@ -43,7 +43,7 @@ AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards 
 <img src="assets/readme/panel-dark.png" width="310" alt="Compact panel with model selection and blending controls">
 
 - **Pop out panel** opens a narrow workspace next to your canvas. Check a provider to reuse your last selection, or click its arrow to select several models.
-- **On Mac**, enable the Photoshop side icon and click it to open the tools. You can also launch the table or panel from **File → Automate**. Drag the title bar near Photoshop or the main window to snap it to an edge. Hold <kbd>Option</kbd> when releasing to position it freely. Collapse the panel into an icon and click it to restore its position.
+- **On Mac**, open AI Dealer and Photoshop, then click the side icon. To start both together, turn on “Start AI Dealer with Photoshop”. You can also launch the table or panel from **File → Automate**. Drag the title bar near Photoshop or the main window to snap it to an edge. Hold <kbd>Option</kbd> when releasing to position it freely. Collapse the panel into an icon and click it to restore its position.
 - **Quit AI Dealer when Photoshop quits** is off by default. When enabled, AI Dealer waits for active jobs to finish after you close the last Photoshop instance.
 
 <details>
@@ -120,7 +120,7 @@ Each placed edit has one mask. Within the same Photoshop session, selecting a re
 
 ## MCP and privacy
 
-The toolbar’s **MCP** button connects AI Dealer to trusted local clients. The service starts disabled.
+The toolbar’s **MCP** button connects AI Dealer to trusted local clients. On Mac, background wake is off by default. Connecting or listing tools never launches the app. If you enable wake, a tool call can start the app in the background.
 
 - **Codex** — Use the setup button on Mac to register `ai_fapaishou` with the local Codex CLI. The connection instructions you can copy into another chat contain no API keys.
 - **Other clients** — Copy the client configuration and merge its service entry into your existing `mcpServers`.

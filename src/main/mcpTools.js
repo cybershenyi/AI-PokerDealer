@@ -687,4 +687,4 @@ function create({ store, engine, bridge, capture, submit, approve, show, control
   return { tools, call };
 }
 
-module.exports = { create };
+module.exports = { create, valid };

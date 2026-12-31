@@ -1,7 +1,18 @@
 "use strict";
-const dealerVersion = "1.0.0";
-const dealerBuild = 100002;
+const dealerVersion = "1.0.1";
+const dealerBuild = 100101;
 const releaseHistory = [{
+  version: dealerVersion,
+  title: "Mac 版后台启动由你决定",
+  en: "Choose when AI Dealer starts on Mac",
+  rows: [
+    ["MCP 连接","Codex 连接或查看工具列表时不再启动主程序。","MCP connections","Connecting or listing tools in Codex no longer launches the Mac app."],
+    ["按需唤醒","默认关闭后台唤醒。开启后，调用工具时才会启动发牌手。","Wake on demand","Background wake is off by default. Turn it on to let tool calls start the app."],
+    ["Photoshop 联动","右侧图标和随 Photoshop 启动可分别设置，自动启动默认关闭。","Photoshop integration","The side icon and launch with Photoshop now have separate settings. Automatic launch is off by default."],
+    ["窗口标题","主窗口保留版本号，隐藏构建号。","Window title","The main window shows the version without the build number."]
+  ]
+}, {
+  version: "1.0.0",
   title: "Photoshop 修图插件首发，一次圈选，最多八个模型同时开工",
   en: "New Photoshop plugin for editing one selection with up to eight models",
   rows: [
@@ -23,12 +34,12 @@ function newerVersion(tag) {
   return part>=0 && next[part]>current[part];
 }
 function releaseNotes(upgraded=false) {
-  const r=releaseHistory[0];
-  const section=(english)=>'<b>1.0.0 · '+esc(english?r.en:r.title)+'</b><ul class="releaseNotes">'+
+
+  const section=(r,english)=>'<b>'+r.version+' · '+esc(english?r.en:r.title)+'</b><ul class="releaseNotes">'+
     r.rows.map(row=>'<li><strong>'+esc(row[english?2:0])+'</strong>　'+esc(row[english?3:1])+'</li>').join("")+'</ul>';
   show("releaseNotes",tr(upgraded?"更新提醒":"更新日志"),
     (upgraded?'<b>'+tr("已更新至")+' '+dealerVersion+'</b>':"")+
-    section(false)+'<hr>'+section(true)+btn("close",tr("知道了"),"primary"));
+    (upgraded ? releaseHistory.slice(0,1) : releaseHistory).map(r=>section(r,false)+'<hr>'+section(r,true)).join('<hr>')+btn("close",tr("知道了"),"primary"));
 }
 function afterUpgrade() {
   if (floating) return;
