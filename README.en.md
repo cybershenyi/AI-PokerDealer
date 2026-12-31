@@ -1,7 +1,7 @@
 <p align="center">
   <img src="src/renderer/art/rail.png" width="84" alt="AI Dealer icon">
 </p>
-<h1 align="center">AI Dealer · AI-PokerDealer</h1>
+<h1 align="center">AI Dealer · Multi-model editing plugin for Adobe Photoshop</h1>
 <p align="center">
   <a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest"><img src="https://img.shields.io/github/v/release/cybershenyi/AI-PokerDealer?label=release&amp;color=22863a" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows-65717e" alt="macOS · Windows">
@@ -11,7 +11,7 @@
 <p align="center"><strong>Make one selection in Photoshop, write one prompt and compare edits from up to eight AI models.</strong></p>
 <p align="center"><a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest">Download the latest release</a> · macOS 13+ (Apple silicon) · Windows x64 · <a href="https://github.com/cybershenyi/AI-PokerDealer/issues">Report an issue</a></p>
 
-AI Dealer brings the multi-model editing workflow from [PhotoCraft Station (PCS)](https://github.com/cybershenyi/PhotoCraft-Station) and [Patchy Station (PS)](https://github.com/cybershenyi/Patchy-Station) to Photoshop. Flip a card for each model you want to try, compare the results, then place your favorites back into the original document.
+AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards to choose models, compare their edits, then place your favorites back into the original document as Smart Objects. The workflow comes from [PhotoCraft Station (PCS)](https://github.com/cybershenyi/PhotoCraft-Station) and [Patchy Station (PS)](https://github.com/cybershenyi/Patchy-Station). You don’t need either editor to use the plugin.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dealer-icons-dark.png">

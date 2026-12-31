@@ -1,17 +1,17 @@
 <p align="center">
   <img src="src/renderer/art/rail.png" width="84" alt="AI 发牌手图标">
 </p>
-<h1 align="center">AI 发牌手 · AI-PokerDealer</h1>
+<h1 align="center">AI 发牌手 · Adobe Photoshop 多模型修图插件</h1>
 <p align="center">
   <a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest"><img src="https://img.shields.io/github/v/release/cybershenyi/AI-PokerDealer?label=release&amp;color=22863a" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows-65717e" alt="macOS · Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2176b8" alt="MIT license"></a>
 </p>
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
-<p align="center"><strong>在 Photoshop 里圈一次选区，写一句提示词，让多个 AI 模型各修一版。</strong></p>
+<p align="center"><strong>在 Photoshop 里圈一次选区，写一句提示词，最多让 8 个 AI 模型同时修图。</strong></p>
 <p align="center"><a href="https://github.com/cybershenyi/AI-PokerDealer/releases/latest">下载最新版</a>　·　macOS 13+（Apple 芯片）　·　Windows x64 · <a href="https://github.com/cybershenyi/AI-PokerDealer/issues">反馈问题</a></p>
 
-AI 发牌手把 [PhotoCraft Station（PCS）](https://github.com/cybershenyi/PhotoCraft-Station) 和 [Patchy Station（PS）](https://github.com/cybershenyi/Patchy-Station) 的多模型修图功能带到了 Photoshop。圈一次选区，写一句提示词，翻开几张牌，让不同模型各修一版。挑中喜欢的结果，直接放回原图。
+AI 发牌手是一款带独立工具窗口的 **Adobe Photoshop 插件**。在画布旁翻牌选模型，对比各个版本，再把喜欢的结果作为智能对象放回原文档。这个功能源自 [PhotoCraft Station（PCS）](https://github.com/cybershenyi/PhotoCraft-Station) 和 [Patchy Station（PS）](https://github.com/cybershenyi/Patchy-Station)，使用时无需安装这两款编辑器。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dealer-icons-dark.png">

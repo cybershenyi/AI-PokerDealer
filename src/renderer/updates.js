@@ -2,9 +2,10 @@
 const dealerVersion = "1.0.0";
 const dealerBuild = 100002;
 const releaseHistory = [{
-  title: "AI 发牌手正式登场，一次圈选，八席模型同时开工",
-  en: "AI Dealer launches with one selection and up to eight models at once",
+  title: "Photoshop 修图插件首发，一次圈选，最多八个模型同时开工",
+  en: "New Photoshop plugin for editing one selection with up to eight models",
   rows: [
+    ["Photoshop 插件","AI 发牌手在独立工具窗口中运行，可获取 Adobe Photoshop 选区，并把选中的结果作为智能对象放回原文档。","Photoshop plugin","AI Dealer runs in its own window, reads your Adobe Photoshop selection and places your chosen edits back into the document as Smart Objects."],
     ["翻牌选模型","一段提示词发给多个模型，长按卡牌拖动排序。","Build your deck","Share one prompt across models. Hold and drag to reorder cards."],
     ["选区历史","在当前文档循环切换之前的选区。","Selection history","Revisit selections independently in each document."],
     ["返图对比","记住滑动或并排偏好，选中结果可继续修改。","Compare results","Remember swipe or side-by-side mode and refine a result."],
