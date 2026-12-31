@@ -24,8 +24,10 @@ AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards 
 
 ## Compatibility and updates
 
-- **Mac** requires Apple silicon and macOS 13 or later. We tested Photoshop 2026 (27.5.0). The optional UXP panel requires Photoshop 27.0 or later. Compatibility with other Photoshop versions varies and has not been fully tested.
+- **Photoshop compatibility**　In principle, the standalone window works with all desktop versions of Photoshop that run on the supported systems and provide the required scripting interfaces. We need more testing across versions. Please share your OS version, Photoshop version and results in [Issues](https://github.com/cybershenyi/AI-PokerDealer/issues).
+- **Mac** requires Apple silicon and macOS 13 or later. We tested Photoshop 2026 (27.5.0).
 - **Windows x64** uses WebView2 and Photoshop COM automation. Cross-compilation and simulated UI tests passed. Testing with Photoshop on a physical Windows machine is still pending.
+- **Optional dockable panel**　The UXP panel requires Photoshop 27.0 or later. This version requirement does not apply to the standalone window.
 - **Updates** are available under **Settings → Check for Updates**. Download a new version from GitHub. Read the bilingual release notes offline at any time. The main window shows them once after an upgrade.
 
 ## Your first edit
