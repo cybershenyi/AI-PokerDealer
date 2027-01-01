@@ -1,6 +1,6 @@
 "use strict";
 const dealerVersion = "1.1";
-const dealerBuild = 101000;
+const dealerBuild = 101001;
 const releaseHistory = [{
   version: dealerVersion,
   title: "多模型创作与图片对比",
@@ -12,7 +12,7 @@ const releaseHistory = [{
     ["厂商管理","支持自定义名称和头像，Mac 版可从 PCS 同步配置或在线获取模型。","Providers","Customize names and icons. On Mac, sync from PCS or fetch models online."],
     ["批量保存","Mac 版可将多张候选图存回原目录，自动编号并跳过已有文件。","Batch saving","On Mac, save selected images alongside their originals with automatic numbering and no overwrites."],
     ["设置与更新","切换设置标签保持窗口高度，检测更新直接在关于页显示结果。","Settings","Settings tabs keep their height and update checks display results directly in About."],
-    ["Mac 窗口","改善 Photoshop 联动时的窗口焦点，修复退出时的白屏问题，并减小安装包。","Mac window","Improve focus handling with Photoshop, fix the blank window on quit and reduce the download size."],
+    ["Mac 窗口","改善 Photoshop 联动时的窗口焦点，修复退出时的白屏问题，并改用 Swift 和系统 JavaScriptCore，移除随包分发的 Node.js。","Mac window","Improve focus handling with Photoshop, fix the blank window on quit and reduce the download size by replacing bundled Node.js with Swift and system JavaScriptCore."],
   ],
 }, {
   version: "1.0.1",

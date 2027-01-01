@@ -14,7 +14,6 @@ if [[ ${1:-} == --test-ui ]]; then
   identifier+=.uitest
 fi
 if [[ ${CACHE_DEPS:-} != 1 ]];then
-  /bin/bash scripts/node-runtime.sh
   "$(node -p "require('electron')")" scripts/pack-art.cjs
 fi
 icon=release
@@ -33,11 +32,11 @@ work=$(mktemp -d "$PWD/build/mac-native.XXXXXX")
 app="$work/$name.app"
 mac="$app/Contents/MacOS"
 res="$app/Contents/Resources"
-mkdir -p "$mac" "$res/src/"{main,mac,renderer/art} "$res/node_modules/pngjs"
+mkdir -p "$mac" "$res/src/"{main,mac,renderer/art}
 swiftc -Osize -whole-module-optimization -target arm64-apple-macos13 src/mac/*.swift ${flags[@]+"${flags[@]}"} -o "$mac/$name"
 strip -x "$mac/$name"
-strip -u -r -o "$mac/dealer-node" build/node-runtime/node
-cp build/node-runtime/LICENSE "$res/LICENSE-Node.txt"
+swiftc -Osize -whole-module-optimization -target arm64-apple-macos13 src/mac/runtime/*.swift src/mac/Media.swift -o "$mac/dealer-core"
+strip -x "$mac/dealer-core"
 if [[ "$mode" != test ]];then
   bash scripts/panel-build.sh "$res/AIPokerDealer.plugin"
   if [[ ${CACHE_DEPS:-} != 1 || ! -s build/AIPokerDealer.ccx || src/photoshop/uxp/manifest.json -nt build/AIPokerDealer.ccx ]];then
@@ -49,9 +48,8 @@ fi
 cp "build/$icon.icns" "$res/AppIcon.icns"
 cp src/windows/bubble.ico "$res/src/renderer/art/bubble.ico"
 cp LICENSE package.json "$res/"
-cp -R node_modules/pngjs/{lib,package.json,LICENSE} "$res/node_modules/pngjs/"
 cp -R src/main/{core,platform,index.js,mcpServer.js,mcpTools.js,preload.js} "$res/src/main/"
-cp src/mac/{host.js,png.js} "$res/src/mac/"
+cp src/mac/{host.js,runtime.js} "$res/src/mac/"
 cp src/renderer/{app.js,updates.js,locale.js,ornament.js,compare.js,index.html,styles.css,compare.css} "$res/src/renderer/"
 cp src/renderer/art/{*.png,NOTICE.txt,LICENSE-Patchy} "$res/src/renderer/art/"
 for asset in src/renderer/art/*-junior.webp src/renderer/art/front-*.webp;do cp "build/slim-art/$(basename "$asset")" "$res/src/renderer/art/";done
@@ -63,7 +61,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>101000</string>
+<key>CFBundleVersion</key><string>101001</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$identifier</string><key>CFBundleURLSchemes</key><array><string>aipokerdealer</string></array></dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
@@ -77,7 +75,7 @@ EOF
 plutil -lint "$app/Contents/Info.plist"
 xattr -cr "$app"
 if [[ "$mode" == test ]];then
-  codesign --force -s - --options runtime --entitlements installer/jit.plist "$mac/dealer-node"
+  codesign --force -s - --options runtime "$mac/dealer-core"
   codesign --force -s - "$app"
   mkdir "$work/qa"
   echo "$work/qa" > build/qa-path
@@ -89,10 +87,9 @@ identity=$(security find-identity -v -p codesigning | awk '/Developer ID Applica
 [[ -n "$identity" ]]
 codesign --force --timestamp --options runtime -s "$identity" "$res/AIPokerDealer.plugin"
 codesign --verify --deep --strict "$res/AIPokerDealer.plugin"
-codesign --force --timestamp --options runtime --identifier "$identifier.node" --entitlements installer/jit.plist -s "$identity" "$mac/dealer-node"
+codesign --force --timestamp --options runtime --identifier "$identifier.core" -s "$identity" "$mac/dealer-core"
 codesign --force --timestamp --options runtime -s "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 codesign -dv --verbose=4 "$app"
-"$mac/dealer-node" -e 'console.log(process.version,process.arch)'
 du -sk "$app"
 echo "$app" > build/latest

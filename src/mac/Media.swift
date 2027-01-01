@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import Security
 
-private func resizedImage(_ source: CGImageSource, width: Int, height: Int, limit: Int) throws
+func resizedImage(_ source: CGImageSource, width: Int, height: Int, limit: Int) throws
   -> CGImage
 {
   let maxDimension = Int(Int32.max)

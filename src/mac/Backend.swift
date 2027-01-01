@@ -1,32 +1,8 @@
 import AppKit
-import CFNetwork
-
-// Finder launches do not inherit the proxy preferences used by Safari.
-func backendEnvironment() -> [String: String] {
-  var env = cleanEnvironment()
-  if let config = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
-    config["HTTPSEnable"] as? Int == 1,
-    let host = config["HTTPSProxy"] as? String, !host.isEmpty,
-    let port = config["HTTPSPort"] as? Int, (1...65535).contains(port),
-    env["HTTPS_PROXY"] == nil, env["https_proxy"] == nil
-  {
-    var proxy = URLComponents()
-    proxy.scheme = "http"
-    proxy.host = host
-    proxy.port = port
-    env["HTTPS_PROXY"] = proxy.string
-    let exceptions = config["ExceptionsList"] as? [String] ?? []
-    let existing = env["no_proxy"] ?? env["NO_PROXY"] ?? ""
-    env["NO_PROXY"] = (exceptions + ["localhost", "127.0.0.1", "[::1]", existing]).joined(separator: ",")
-    env.removeValue(forKey: "no_proxy")
-  }
-  env["NODE_USE_ENV_PROXY"] = "1"
-  return env
-}
 
 let resources = Bundle.main.resourceURL!
 let executable = Bundle.main.executableURL!
-let node = executable.deletingLastPathComponent().appendingPathComponent("dealer-node")
+let helper = executable.deletingLastPathComponent().appendingPathComponent("dealer-core")
 
 // All processes use the signed runtime inside this bundle. Never evaluate a
 // caller-supplied script or take module search paths from a client.
@@ -44,11 +20,11 @@ func cleanEnvironment() -> [String: String] {
 }
 func relay() -> Never {
   let argv = [
-    node.path, resources.appendingPathComponent("src/main/mcpServer.js").path, "--mcp-stdio",
+    helper.path, "--mcp-stdio",
   ]
   let args = argv.map { strdup($0) } + [nil]
   let env = cleanEnvironment().map { strdup("\($0.key)=\($0.value)") } + [nil]
-  execve(node.path, args, env)
+  execve(helper.path, args, env)
   exit(1)
 }
 
@@ -61,10 +37,9 @@ final class Backend {
   var message: (String, Any?, Int?) -> Void = { _, _, _ in }
   var exitHandler: () -> Void = {}
   func start() throws {
-    task.executableURL = node
-    task.arguments = [resources.appendingPathComponent("src/main/index.js").path]
+    task.executableURL = helper
     task.currentDirectoryURL = resources
-    task.environment = backendEnvironment()
+    task.environment = cleanEnvironment()
     task.standardInput = input
     task.standardOutput = output
     task.standardError = FileHandle.standardError
