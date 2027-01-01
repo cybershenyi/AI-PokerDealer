@@ -375,7 +375,7 @@ function create({ store, engine, bridge, capture, submit, approve, show, control
     object({op:choice("updates","slots","compare","selection","place_confirm","theme","language","scale","panel","settings","quit_with_photoshop","fusion"),
       value:{type:"string",maxLength:24},window:choice("main","panel"), fusion:fusionSchema}, ["op"]),
     args => {
-      const options = {updates:["check","notes"],slots:["4","6","8"],compare:["pair","wipe"],selection:["previous","next"],place_confirm:["on","off"],theme:["light","dark"],language:["zh-CN","zh-Hant","en","ja","ko"],
+      const options = {updates:["check","notes"],slots:["2","4","6","8"],compare:["pair","wipe"],selection:["previous","next"],place_confirm:["on","off"],theme:["light","dark"],language:["zh-CN","zh-Hant","en","ja","ko"],
         scale:["50","60","70","80","90","100","110","120","130","140","150"],panel:["detach","dock","collapse","focus","pin"],
         quit_with_photoshop:["on","off"]};
       check(args.op === "settings" || (args.op === "fusion" ? !!args.fusion : options[args.op]?.includes(args.value)), "参数与操作不匹配。","INVALID_ARGUMENTS");

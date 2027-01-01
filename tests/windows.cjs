@@ -133,9 +133,9 @@ ipcMain.handle("ui:plugin", (_, action, id) => {
     assert.equal(id, "local-test");
     pluginActions.push(action);
   }
-  if (action === "later") plugin.showSetup = false;
+
   if (action === "install") plugin.installed = plugin.restartRequired = true;
-  if (action === "restart") plugin.restartRequired = false;
+
   return plugin;
 });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -254,10 +254,14 @@ async function main() {
     await run("document.querySelector('nav button').dataset.act"),
     "view:dealer",
   );
-  await until("!!document.querySelector('dialog[open] #pluginVersion')");
+  await until("!pluginBusy && pluginState?.available");
+  assert.equal(await run("modal.open"),false);
+  await click("settings");
+    await click("pref:1");
+  await click("plugin:show");
   await shot("firstsetup");
   await pluginVariants("light");
-  await click("plugin:later");
+  await click("close");
   await until("!modal.open");
   for (const theme of ["light", "dark"]) {
     await until(`document.documentElement.classList.contains('${theme}')`);
@@ -270,7 +274,7 @@ async function main() {
       assert.equal(windows().length, 1);
       assert.equal(await run("view"), v);
       if (v === "dealer") {
-        await click("slots:0");
+        await click("slots:1");
         const before = await run("amount()");
         assert(
           await run(`(()=>{
@@ -289,13 +293,13 @@ async function main() {
         await shot(theme + "dealer");
         await click("seat:1");
         assert.equal(await run("amount()"), before);
-        for (const x of [1, 2]) {
+        for (const x of [2, 3]) {
           await click("slots:" + x);
           assert.equal(
             await run("document.querySelectorAll('.card').length"),
-            4 + x * 2,
+            2 + x * 2,
           );
-          await shot(theme + "dealer" + (4 + x * 2));
+          await shot(theme + "dealer" + (2 + x * 2));
         }
         for (let i = 1; i < 8; i++) await click("seat:" + i);
         await shot(theme + "faces");
@@ -324,7 +328,7 @@ async function main() {
         await wait(180);
         await shot(theme + "small");
         w.setSize(1180, 820);
-        await click("slots:0");
+        await click("slots:1");
         await click("seat-settings:0");
         await shot(theme + "seat");
         await click("close");
@@ -334,6 +338,7 @@ async function main() {
       `document.querySelector('#prompt').value='可拆测试';document.querySelector('#prompt').dispatchEvent(new Event('input',{bubbles:true}))`,
     );
     await click("settings");
+    await click("pref:1");
     await until(
       "document.querySelectorAll('dialog[open] #followControls .switch').length===4",
     );
@@ -343,15 +348,19 @@ async function main() {
       await pluginVariants("dark");
       await click("plugin:install");
       await until(
-        "modal.innerText.includes('修复插件') && modal.innerText.includes('会提示保存')",
+        "modal.innerText.includes('下次启动 Photoshop') && !modal.querySelector('[data-act=\"plugin:install\"]')",
       );
       await shot("darkplugin");
-      await click("plugin:restart");
-      await until("!modal.innerText.includes('重启 Photoshop')");
+      plugin.restartRequired = false;
+      await click("plugin:status");
+      await until("!pluginBusy && modal.innerText.includes('无需修复')");
+      await run("modal.querySelector('details').open=true");
+
       await click("plugin:uxp");
       await click("close");
       await click("settings");
-      assert.deepEqual(pluginActions, ["later", "install", "restart", "uxp"]);
+    await click("pref:1");
+      assert.deepEqual(pluginActions, ["install", "uxp"]);
     }
     for (const prefix of ["", "copy-", "write-"]) {
       await click("follow:" + prefix + "off");
@@ -393,7 +402,7 @@ async function main() {
   await click("apply:0");
   assert.equal(await run("amount()"), 2);
   await click("view:dealer");
-  await click("slots:2");
+  await click("slots:3");
   await click("seat:1");
   await click("seat-settings:1");
   await click("cards:1:2");

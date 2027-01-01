@@ -1,7 +1,7 @@
 {
   "name": "ai-fapishou",
   "productName": "AI发牌手",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "AI发牌手 · 独立桌面应用与 Photoshop 联动",
   "main": "src/main/index.js",
   "author": "AI发牌手",

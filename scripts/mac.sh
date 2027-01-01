@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build/release.iconset
 name="AI发牌手"
 identifier=cn.aifapishou.desktop.beta4
-version=$(node -p "require('./package.json').version.split('-')[0]")
+version=$(node -p "require('./package.json').version.split('-')[0].replace(/\.0$/, '')")
 mode=release
 flags=()
 if [[ ${1:-} == --test-ui ]]; then
@@ -17,8 +17,18 @@ if [[ ${CACHE_DEPS:-} != 1 ]];then
   /bin/bash scripts/node-runtime.sh
   "$(node -p "require('electron')")" scripts/pack-art.cjs
 fi
-swift scripts/badge.swift
-iconutil -c icns build/release.iconset
+icon=release
+if [[ $(node -p "require('./package.json').version") == *-beta.* ]]; then
+  icon=beta
+  mkdir -p build/beta.iconset
+  swift scripts/badge.swift --beta
+else
+  swift scripts/badge.swift
+fi
+if [[ "$icon" == release ]]; then
+  python3 scripts/compact-icon.py
+fi
+iconutil -c icns "build/$icon.iconset"
 work=$(mktemp -d "$PWD/build/mac-native.XXXXXX")
 app="$work/$name.app"
 mac="$app/Contents/MacOS"
@@ -26,7 +36,7 @@ res="$app/Contents/Resources"
 mkdir -p "$mac" "$res/src/"{main,mac,renderer/art} "$res/node_modules/pngjs"
 swiftc -Osize -whole-module-optimization -target arm64-apple-macos13 src/mac/*.swift ${flags[@]+"${flags[@]}"} -o "$mac/$name"
 strip -x "$mac/$name"
-cp build/node-runtime/node "$mac/dealer-node"
+strip -u -r -o "$mac/dealer-node" build/node-runtime/node
 cp build/node-runtime/LICENSE "$res/LICENSE-Node.txt"
 if [[ "$mode" != test ]];then
   bash scripts/panel-build.sh "$res/AIPokerDealer.plugin"
@@ -36,7 +46,7 @@ if [[ "$mode" != test ]];then
   fi
   cp build/AIPokerDealer.ccx "$res/"
 fi
-cp build/release.icns "$res/AppIcon.icns"
+cp "build/$icon.icns" "$res/AppIcon.icns"
 cp src/windows/bubble.ico "$res/src/renderer/art/bubble.ico"
 cp LICENSE package.json "$res/"
 cp -R node_modules/pngjs/{lib,package.json,LICENSE} "$res/node_modules/pngjs/"
@@ -53,7 +63,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>100101</string>
+<key>CFBundleVersion</key><string>101000</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$identifier</string><key>CFBundleURLSchemes</key><array><string>aipokerdealer</string></array></dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
@@ -67,6 +77,7 @@ EOF
 plutil -lint "$app/Contents/Info.plist"
 xattr -cr "$app"
 if [[ "$mode" == test ]];then
+  codesign --force -s - --options runtime --entitlements installer/jit.plist "$mac/dealer-node"
   codesign --force -s - "$app"
   mkdir "$work/qa"
   echo "$work/qa" > build/qa-path

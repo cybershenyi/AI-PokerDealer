@@ -69,11 +69,12 @@ const init=navigator.locks.request("state",async()=>{
  if(location.search.includes("float=true"))return;
  const s=await native("state")||{tasks:[],batches:[],gallery:[],prompts:[],settings:{theme:"dark",language:"zh-CN",fusion:{edge:100,deep:0}},follow:{copy:false,write:false},providers:defaults.providers};
  s.settings.fusion??={edge:100,deep:0};
- // Update the two built-ins in place. Preserve custom endpoints and key IDs.
+ // Update built-in model presets in place. Preserve custom endpoints and key IDs.
  for(const p of s.providers){
-   if(p.protocol!=="seed"||!["doubao","plan"].includes(p.id))continue;
+   if(!["openai","qwen","doubao","plan"].includes(p.id))continue;
    const def=defaults.providers.find(d=>d.id===p.id);
-   p.name=def.name;
+   if(!def || def.protocol!==p.protocol)continue;
+   if(p.protocol==="seed")p.name=def.name;
    p.models=[...def.models.map(m=>p.models.find(old=>old.id===m.id)||m),
      ...p.models.filter(m=>!def.models.some(d=>d.id===m.id))];
  }
@@ -349,7 +350,11 @@ async function invoke({channel:c,args:a}){
  case "core:state":{const s=await state(),w=await native("windows");tracking=s.follow.enabled;s.detached=w.detached;s.settings.alwaysOnTop=w.pinned;return Object.assign(s,selectionNav(s));}
  case "core:models":return (await state()).providers;
  case "core:set":return change(s=>{
- if(v==="prompts")s.prompts=b;
+ if(v==="settings.compareMode" && ["wipe","pair"].includes(b))s.settings.compareMode=b;
+ else if(v==="settings.providerProfile" && s.providers.some(p=>p.id===b.id)){
+   s.settings.providerProfiles={...s.settings.providerProfiles,[b.id]:{name:b.name,icon:b.icon}};
+ }
+ else if(v==="prompts")s.prompts=b;
  else if(["settings.language","settings.theme","settings.fusion"].includes(v))s.settings[v.split(".")[1]]=b;
  else throw Error("无效设置");
  },{type:"settings",key:v});

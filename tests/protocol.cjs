@@ -112,7 +112,7 @@ async function checkContinuation() {
   const modelId = "qwen-image-3.5";
   const qwen = provider("qwen");
   const ids = (p) => p.models.map((m) => m.id);
-  assert.deepEqual(ids(qwen), ["qwen-image-2.1-turbo", modelId]);
+  assert.deepEqual(ids(qwen), ["qwen-image-2.1-turbo", modelId, "qwen-image-2.0-pro", "qwen-image-2.0"]);
   for (const alternatives of [[], [modelId]]) {
     const seat = {
       name: "千问",
@@ -121,7 +121,7 @@ async function checkContinuation() {
       base: qwen.baseUrl,
       alternatives,
     };
-    assert.deepEqual(ids(catalog([seat]).providers[0]), [seat.model, modelId]);
+    assert.deepEqual(ids(catalog([seat]).providers[0]), [...new Set([seat.model,...alternatives,...ids(qwen)])]);
   }
   const q = json("qwen", { modelId });
   assert.equal(q.parameters.consistent_edit, true);

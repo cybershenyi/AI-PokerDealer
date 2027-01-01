@@ -38,8 +38,12 @@ function brandId(p) {
   return ["openai","hiapi","plan","seed","gemini","grok","qwen","flux","hunyuan"].includes(id)
     ? id : null;
 }
-function brand(p) {
-  const id = brandId(p);
+const presetIcons = ["openai","gemini","plan","seed","qwen","hiapi","flux","grok","hunyuan","deepseek","kimi","claude","glm","baidu","minimax","mimo"];
+const profileKey = p => isArk(p) ? P.find(isArk).id : p.id;
+const profileFor = p => S.settings.providerProfiles?.[profileKey(p)] || {};
+function brand(p, icon = profileFor(p).icon) {
+  if (icon?.startsWith("data:image/png;base64,")) return `<img class="serviceIcon" src="${esc(icon)}" alt="" draggable="false">`;
+  const id = presetIcons.includes(icon) ? icon : brandId(p);
   return id ? `<img class="serviceIcon" src="art/brand-${id}.png" alt="" draggable="false">`
     : `<span class="serviceLetter">${esc(p.name.slice(0,1))}</span>`;
 }
@@ -92,7 +96,9 @@ const tabs = (action, values, active) =>
     .map((v, i) => btn(action + ":" + i, esc(v), active === i ? "on" : ""))
     .join("") +
   "</div>";
-let view = qs.get("view") || "dealer",
+let savingBeside = false;
+let inspecting = qs.get("view") === "studio",
+  view = inspecting ? "dealer" : qs.get("view") || "dealer",
   S,
   P,
   D,
@@ -133,12 +139,16 @@ function keySource(id) {
     );
   return keyReads.get(id);
 }
+function defaultModel(p) {
+  const preferred=localStorage.getItem("defaultModel:"+p.id);
+  return p.models.find(m=>m.id===preferred)?.id || p.models[0].id;
+}
 const readyProviders = () => P.filter((p) => p.keySource);
 // Group only the bundled Ark routes. Keep the original IDs in saved seats,
 // key storage, task payloads and history. Never infer billing from a hostname.
 const isArk = (p) => p?.protocol === "seed" && ["doubao", "plan"].includes(p.arkRoute || p.id);
 const billingName = (p) => (p.arkRoute || p.id) === "plan" ? "Agent Plan" : tr("按量付费");
-const serviceName = (p) => isArk(p) ? tr("火山方舟") : p.name;
+const serviceName = (p) => profileFor(p).name || (isArk(p) ? tr("火山方舟") : p.originalName || p.name);
 function services(list, current) {
   const routes = list.filter(isArk);
   const chosen = routes.find(p => p.id === current) || routes.find(p => p.keySource) || routes[0];
@@ -198,7 +208,7 @@ function draft() {
       provider: p.id,
       model: valid
         ? last.model
-        : (!dealer && p.creatorModels?.[0]) || p.models[0].id,
+        : (!dealer && p.creatorModels?.[0]) || defaultModel(p),
       on: last
         ? valid && last.on
         : !!p.keySource &&
@@ -218,7 +228,7 @@ function draft() {
     ...old,
     ...continuationDraft(),
     seats,
-    slots: [4, 6, 8].includes(slots) ? slots : dealer ? 6 : 4,
+    slots: [2, 4, 6, 8].includes(slots) ? slots : dealer ? 6 : 4,
   };
 }
 function save() {
@@ -359,7 +369,7 @@ modal.addEventListener("dblclick", e => {
   if (onDialogHeading(e) && !edgeAt(e)) toggleDialogSize();
 });
 const settingsFit = new ResizeObserver(() => {
-  if (drawer !== "settings" || !modal.open || dialogSizes.has(drawer)) return;
+  if (drawer !== "settings" || !modal.open || modal.style.height || dialogSizes.has(drawer)) return;
   const height = modal.firstElementChild.getBoundingClientRect().height;
   AI.fitSettings(Math.ceil(height) + 46).catch(() => {});
 });
@@ -418,13 +428,18 @@ modal.addEventListener("click", e => {
 });
 function workspaceTasks(state = S) {
   const origins = new Map(state.batches.map(b => [b.id, b.originWindow]));
-  return state.tasks.filter(t => (t.originWindow || origins.get(t.batchId) || "dealer") === view);
+  return state.tasks.filter(t => {
+    const origin = t.originWindow || origins.get(t.batchId) || "dealer";
+    return origin === view || (origin === "studio" && view === "dealer");
+  });
 }
 function items(state = S) {
   // Results are shared across workspaces. Keep prompts, selections and tasks local.
   return state.gallery.filter(g => !g.deleted);
 }
 function switchWorkspace(next) {
+  inspecting = next === "studio";
+  if (inspecting) next = "dealer";
   if (view === next) return;
   view = next;
   focusId = null;
@@ -671,10 +686,10 @@ function source() {
   return title + actions + preview + meta + mask + fusionControls(true);
 }
 function refs() {
-  return `<div><div class="line"><b>${tr("参考图")} · ${D.refs.length}</b>${btn("import", `＋ ${tr("添加")}`, "push")}${btn("paste", tr("粘贴"))}</div><div class="refs">${D.refs.map((r, i) => btn("unref:" + i, picture(r.file))).join("")}</div></div>`;
+  return `<div><div class="line"><b>${tr("参考图")} · ${D.refs.length}</b>${btn("import", `＋ ${tr("添加")}`, "push")}${btn("paste", tr("粘贴"))}</div><div class="refs">${D.refs.map((r, i) => `<span class="refTile"><button data-act="previewRef:${i}" aria-label="${tr("参考图")} ${i+1}">${picture(r.file)}</button><button class="removeRef" data-act="unref:${i}" aria-label="${tr("移除")} ${tr("参考图")} ${i+1}">×</button></span>`).join("")}</div></div>`;
 }
 function instructions() {
-  return `<div class="line"><b>${tr("提示词")}</b>${btn("library", tr("常用提示词"), "push flat")}</div><textarea id="prompt" placeholder="${D.continuation ? `${tr("写下这轮要改的地方和想保留的细节")}…` : D.op === 0 ? tr("留空时自动移除选区内容并补全背景") : D.op === 2 ? `${tr("描述画面、主体、光线和构图")}…` : `${tr("描述希望修改的内容")}…`}">${esc(D.prompt)}</textarea>`;
+  return `<div class="line"><b>${tr("提示词")}</b>${btn("library", '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 14V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v11l-5-3.5Z"/></svg>'+tr("常用提示词"), "push promptLibrary")}</div><textarea id="prompt" placeholder="${D.continuation ? `${tr("写下这轮要改的地方和想保留的细节")}…` : D.op === 0 ? tr("留空时自动移除选区内容并补全背景") : D.op === 2 ? `${tr("描述画面、主体、光线和构图")}…` : `${tr("描述希望修改的内容")}…`}">${esc(D.prompt)}</textarea>`;
 }
 function deal() {
   const count = amount();
@@ -682,7 +697,7 @@ function deal() {
     "submit",
     busy
       ? `${tr("提交中")}…`
-      : tr("提交编辑"),
+      : view === "dealer" ? `${tr("提交")} · ${count} ${tr("张")}` : tr("提交编辑"),
     "primary",
     !count || busy,
   );
@@ -700,11 +715,62 @@ function updateDeal() {
       (act === "reference" && D.refs.some((r) => r.candidateId === id));
   }
 }
+// The first three indices are persisted by older drafts.
+const formats = ["1:1","3:2","2:3","4:3","3:4","16:9","9:16","5:4","4:5"];
+const qualityNames = {low:"低", medium:"中", high:"高", xhigh:"超高", max:"最高"};
+function creationOptions({provider,model}) {
+  const {protocol} = byId(provider);
+  const gpt = protocol === "openai" && /^gpt-image-/.test(model);
+  const extended = gpt && /^gpt-image-2[.][56]-(sunburst|flare)/.test(model);
+  const flexible = extended || (gpt && model==="gpt-image-2");
+  const qwen = protocol==="qwen" || (protocol==="openai" && model==="qwen-image-3.5");
+  const seed = protocol==="seed";
+  const gemini = protocol==="gemini";
+  const grok = protocol==="grok";
+  const router = protocol==="router";
+  const ratios = flexible || qwen || seed || gemini || grok || router ? formats :
+    protocol==="hiapi" ? [] : formats.slice(0,3);
+  const resolutions = flexible || (gemini && /^gemini-3/.test(model)) ? ["1K","2K","4K"] :
+    seed && /seedream-5[.-]5/.test(model) ? ["1K","2K","4K"] :
+    qwen || grok ? ["1K","2K"] : [];
+  const qualities = gpt ? Object.keys(qualityNames).slice(0,extended ? 5 : 3) : [];
+  const aspectRatio = ratios[D.ratio] || ratios[0];
+  const resolution = resolutions.includes(D.resolution) ? D.resolution : undefined;
+  const quality = qualities.includes(D.quality) ? D.quality : undefined;
+  const index = formats.indexOf(aspectRatio);
+  // Use exact multiples of 16 and stay within each pixel budget.
+  const widths = {
+    "1K":[1024,1536,1024,1152,864,1280,720,1120,896],
+    "2K":[2048,2496,1664,2304,1728,2560,1440,2240,1792],
+    "4K":[2880,3504,2336,3264,2448,3840,2160,3200,2560]
+  };
+  const tier = resolution || (seed ? "2K" : "1K");
+  const w = widths[tier][index];
+  const h = widths[tier][index===0 ? 0 : index%2 ? index+1 : index-1];
+  const size = w ? w+"x"+h : undefined;
+  const exact = seed || qwen || protocol==="openai";
+  const spec = {aspectRatio, resolution, quality, ...(exact ? {size} : {})};
+  const info = exact ? size.replace("x"," × ") : [aspectRatio,resolution].filter(Boolean).join(" · ");
+  return {ratios,resolutions,qualities,spec,info:[info || tr("模型默认"),quality && tr(qualityNames[quality])].filter(Boolean).join(" · ")};
+}
 function ratios() {
   if (D.continuation) return "";
-  return operation() === "create"
-    ? tabs("ratio", [`${tr("方形 1")}:1`, `${tr("横幅 3")}:2`, `${tr("竖幅 2")}:3`], D.ratio)
-    : `<small>${tr("按原图比例置入，比例不符的结果仅保留在图库。")}</small>`;
+  if (operation() !== "create") return `<small>${tr("按原图比例置入，比例不符的结果仅保留在图库。")}</small>`;
+  const seats = selectedModels();
+  const configs = seats.map(creationOptions);
+  function picker(key,title,values,field) {
+    const options = values.filter(v=>configs.some(c=>c[field].includes(v)));
+    const active = options.includes(D[key]) ? D[key] : "";
+    return `<label>${tr(title)}<select data-output="${key}" ${options.length?"":"disabled"}>
+      <option value="">${tr("模型默认")}</option>${options.map(v=>`<option value="${v}" ${v===active?"selected":""}>${qualityNames[v]?tr(qualityNames[v]):v}</option>`).join("")}</select></label>`;
+  }
+  const buttons = [0,3,1,5,7,4,2,6,8].map(i=>{
+    const available = !seats.length || configs.some(c=>c.ratios[i]);
+    return btn("ratio:"+i,formats[i],D.ratio===i && available?"on":"",!available);
+  }).join("");
+  return `<div class="creation"><b>${tr("画面比例")}</b><div class="aspectGrid">${buttons}</div>
+    <div class="outputFields">${picker("resolution","分辨率",["1K","2K","4K"],"resolutions")}${picker("quality","质量",Object.keys(qualityNames),"qualities")}</div>
+    <div class="outputSpecs">${configs.map((c,i)=>`<small>${brand(byId(seats[i].provider))}<span class="clip">${esc(modelLabel(seats[i].model))}</span><span>${esc(c.info)}</span></small>`).join("")}</div></div>`;
 }
 // Leave the provider's exact model ID in the native menu and in requests.
 // Show the distinguishing variant on the narrow card instead of a common prefix.
@@ -726,7 +792,7 @@ function modelChoice(p, id, i, allRoutes = false) {
   const routes = grouped ? P.filter(isArk) : [p];
   const choices = routes.map(route => {
     const options = route.models.map(m => {
-      const label = !isArk(route) ? m.id : billingName(route) + " · " +
+      const label = !isArk(route) ? m.id : view==="studio" && i!==undefined && !grouped ? modelLabel(m.id) : billingName(route) + " · " +
         (grouped ? modelLabel(m.id) : m.id);
       return `<option data-route="${esc(route.id)}" value="${esc(m.id)}" title="${esc(m.id)}" ${route === p && m.id === id ? "selected" : ""}>${esc(label)}</option>`;
     }).join("");
@@ -767,7 +833,31 @@ document.addEventListener(
   },
   true,
 );
+function providerList() {
+  return services(P).sort((a,b)=>Number(!!b.keySource)-Number(!!a.keySource));
+}
+function studioModels() {
+  const all = providerList();
+  const icons = all.map(p=>{
+    const i = P.indexOf(p);
+    const active = isArk(p) ? P.some((q,j)=>isArk(q)&&D.seats[j].on) : D.seats[i].on;
+    const label = esc(serviceName(p)+" · "+tr(p.keySource?"已配置":"未配置"));
+    return `<button class="providerIcon ${p.keySource?"":"noKey"}" title="${label}" aria-label="${label}" aria-pressed="${active}" data-act="${p.keySource?"toggleStudio":"settings"}:${i}">${brand(p)}</button>`;
+  }).join("");
+  const rows = enabled().map(({i,model,extra})=>{
+    const p = P[i];
+    const routes = isArk(p) ? `<select class="studioBilling" aria-label="${tr("计费方式")}" data-bill="${i}">${P.filter(isArk).map(q=>`<option value="${P.indexOf(q)}" ${q===p?"selected":""}>${(q.arkRoute||q.id)==="plan"?"Plan":tr("按量付费")}</option>`).join("")}</select>` : "";
+    return `<div class="studioRow" title="${esc(p.name)}">${brand(p)}
+      ${p.keySource ? modelChoice(p,model,i) : btn("settings:"+i,tr("配置 API"),"grow")}
+      ${routes}<button data-act="multi:${i}" title="${tr("多选")}" aria-label="${tr("多选")}">${extra.length?"+"+extra.length:"＋"}</button>
+      <button data-act="dropStudio:${i}" aria-label="${tr("移除")} ${esc(p.name)}">×</button></div>`;
+  }).join("");
+  return `<div class="studioList"><div class="line"><b>${tr("厂商")}</b><small>${tr("已配置")} ${all.filter(p=>p.keySource).length} / ${all.length}</small>${btn("settings",tr("API 配置"),"push flat")}</div>
+    <div class="providerIcons">${icons}</div>
+    <div class="line"><b>${tr("已选模型")} · ${selectedModels().length}</b>${btn("studioAdd","＋ "+tr("添加模型"),"push flat")}</div>${rows}</div>`;
+}
 function models() {
+  if (view === "studio") return studioModels();
   const ready = readyProviders();
   const configured = services(ready);
   const entry = (p) => {
@@ -788,11 +878,11 @@ function models() {
     ${entries ? `<div class="models">${entries}</div>` : ""}
     ${missingProviders()}`;
 }
-function strip() {
+function strip(inline = false) {
   const gs = items(),
     list = gs.slice(page * 12, page * 12 + 12);
-  return `<div class="line"><b>${tr("候选图")} · ${gs.length}</b>${btn("folder", tr("打开目录"), "push flat")}${gs.length > 12 ? btn("prev", "‹", "", page === 0) + btn("next", "›", "", (page + 1) * 12 >= gs.length) : ""}</div>
- <div class="strip">${list.map((g) => btn("pick:" + g.id, picture(g.id), [selection.includes(g.id) ? "on" : "", chosen()?.id === g.id ? "focused" : ""].join(" "))).join("") || `<small>${tr("生成后在这里选图，可多选置入")}</small>`}</div>`;
+  return `<div class="line">${inline ? btn("results",tr("候选图")+" · "+gs.length,"flat") : `<b>${tr("候选图")} · ${gs.length}</b>`}${inline ? "" : btn("folder", tr("打开目录"), "push flat")}${gs.length > 12 ? btn("prev", "‹", "", page === 0) + btn("next", "›", "", (page + 1) * 12 >= gs.length) : ""}${inline ? write() : ""}</div>
+ <div class="strip">${list.map((g) => btn((inline ? "inspect:" : "pick:") + g.id, picture(g.id), [selection.includes(g.id) ? "on" : "", chosen()?.id === g.id ? "focused" : ""].join(" "))).join("") || `<small>${tr("生成后在这里选图，可多选置入")}</small>`}</div>`;
 }
 function write() {
   return btn(
@@ -818,7 +908,7 @@ function sidebar() {
     ? fusionControls(false, continuationTarget())
     : fusionControls(true);
   return `<aside>${view === "tool" && !floating ? `<div class="line"><strong>${tr("AI 贴边面板")}</strong>${btn("detach", `↗ ${tr("拆出面板")}`, "push")}</div>` : ""}
- ${D.continuation ? continuationSource() : tabs("op", [tr("移除"), tr("编辑"), tr("创建")], D.op) + (D.op !== 2 ? source() : floating ? "" : fusionControls(true))}
+ ${D.continuation ? continuationSource() : tabs("op", [tr("移除"), tr("编辑"), tr("创建")], D.op) + (D.op !== 2 ? source() : floating || view === "studio" ? "" : fusionControls(true))}
  ${D.continuation || view === "tool" ? instructions() + models() : models() + instructions()}${refs()}${ratios()}
  <div class="line"><b>${tr("每个模型")}</b><div class="grow">${tabs("count", ["1", "2", "3", "4"], D.count - 1)}</div></div>
  ${beforeSubmit}${deal()}${floating ? strip() + previousRound(chosen()) + `<div class="actions">${compareButtons(chosen())}${editActions(chosen())}${write()}</div>` : ""}</aside>`;
@@ -861,7 +951,7 @@ function card(s, i) {
     </button>
     <div class="faceInfo" ${s.on ? "" : "inert"}>
       <button data-act="seat-settings:${i}" class="cardSetup" aria-haspopup="dialog" title="${esc(p.name)} · ${tr("切换厂商或调整本席")}">
-        ${isArk(p) ? `<span class="arkCard"><span class="clip">${serviceName(p)}</span><span>${billingName(p)}</span></span>` : `<span class="clip">${esc(p.name)}</span>`}${brand(p)}
+        ${isArk(p) ? `<span class="arkCard"><span class="clip">${esc(serviceName(p))}</span><span>${billingName(p)}</span></span>` : `<span class="clip">${esc(p.name)}</span>`}${brand(p)}
       </button>
       <div class="cardModel">
         <button data-act="fold:${i}" title="${tr("翻回背面")}" aria-label="${tr("取消选择")} ${esc(p.name)}">✓</button>
@@ -897,9 +987,13 @@ function seatSettings(i) {
   show(
     "seat-settings",
     `${tr("第")} ` + (i + 1) + ` ${tr("席")} · ` + esc(p.name),
-    `<label>${tr("厂商")}<select data-provider="${i}">${options(p.id)}</select></label>
-     ${billingPicker(p, i)}
-     <label>${tr("模型")}${modelChoice(p, s.model, i)}</label>
+    `<div class="seatChooser"><div><b>${tr("厂商")}</b><div class="seatProviders">
+       ${providerList().map(route=>{
+         const active = route===p || isArk(route)&&isArk(p);
+         return btn("seatProvider:"+i+":"+P.indexOf(active?p:route),brand(route)+`<span class="clip">${esc(serviceName(route))}</span><small>${route.keySource?"✓":tr("未配置")}</small>`,active?"on":"");
+       }).join("")}</div></div>
+       <div><b>${tr("模型")} · ${p.models.length}</b>${billingPicker(p,i)}
+       <div class="seatModels">${p.models.map((m,j)=>btn("seatModel:"+i+":"+j,esc(m.id),m.id===s.model?"on":"")).join("")}</div></div></div>
      <div class="line"><b>${tr("卡面样式")}</b>${btn("skin:"+i+":auto", tr("跟随 API 配置"), "push" + (s.style === "auto" ? " on" : ""))}</div><div class="cardStyles">${coverChoices(s,p,i)}</div>
      ${btn("skin:"+i+":upload", "＋ "+tr("上传图片"))}
      <b>${tr("生成张数")}</b>${tabs("cards:" + i, ["1", "2", "3", "4"], s.count - 1)}
@@ -932,6 +1026,7 @@ function flipSeat(i) {
   save();
 }
 function updateSeatSummary() {
+  if ($(".creation")) $(".creation").outerHTML = ratios();
   $("#seatCount").textContent = enabled().length;
   // A selected Ark route may need a key even when its sibling is configured.
   const list = $(".rail .missingProviders");
@@ -951,7 +1046,7 @@ function seatDeck() {
   return `<div class="deck n${D.slots}"><div class="cardGrid">${D.seats.slice(0, D.slots).map(card).join("")}</div></div>`;
 }
 function changeSlots(index) {
-  const slots = 4 + index * 2;
+  const slots = 2 + index * 2;
   if (slots === D.slots) return;
   D.slots = slots;
   for (const seat of D.seats.slice(slots)) seat.on = false;
@@ -959,6 +1054,7 @@ function changeSlots(index) {
   document.querySelectorAll('.table [data-act^="slots:"]').forEach((button, i) => {
     button.classList.toggle("on", i === index);
   });
+  if (!$(".deck")) { save(); render(); return; }
   $(".deck").outerHTML = seatDeck();
   paintFrames();
   hydrate($(".deck"));
@@ -970,27 +1066,34 @@ function options(curr) {
     `<option value="${P.indexOf(p)}" ${p.id === curr ? "selected" : ""}>${esc(serviceName(p))}${!p.keySource ? ` · ${tr("未配置")}` : ""}</option>`,
   ).join("");
 }
+function inspectResult(id, batch = false, keepSelection = false) {
+  if (!candidate(id)) return;
+  focusId = id;
+  if (!batch && !keepSelection) selection = [id];
+  page = Math.max(0, Math.floor(items().findIndex(g => g.id === id) / 12));
+  inspecting = true;
+  render();
+  $(".tray .focused")?.scrollIntoView({block:"nearest",inline:"nearest"});
+  if (batch) $(".inlinePreview [data-compare-mode=batch]")?.click();
+}
 function dealer() {
-  const latest = items().find((g) => g.batchId && g.batchId === D.batch);
-  return `<section>
+  const g = chosen();
+  if (!g) inspecting = false;
+  const tools = inspecting
+    ? btn("folder",tr("打开目录"),"push flat") + btn("tasks", tr("任务记录"), "flat")
+    : `<small class="clip">${tr("翻到正面参与生成 · 右键设置")}</small><div class="push"></div>${tabs("slots", [tr("2 席"), tr("4 席"), tr("6 席"), tr("8 席")], (D.slots - 2) / 2)}${btn("settings", tr("API 配置"))}`;
+  return `<aside>
     <div class="rail">
-      <div class="line"><strong>${tr("共享输入")}</strong>${btn("settings", tr("API 配置"), "push flat")}</div>
-      ${D.continuation ? continuationSource() : tabs("op", [tr("移除"), tr("编辑"), tr("创建")], D.op) + (D.op !== 2 ? source() : fusionControls(true) + ratios())}
-      ${latest && D.continuation?.id !== latest.id ? `<div class="latestResult"><div class="line">${btn("seat-result:" + latest.id, picture(latest.id))}<small class="clip">${tr("第")} ${roundOf(latest)} ${tr("轮返图")}<br>${esc(latest.modelId)}</small></div><div class="actions">${editActions(latest)}</div></div>` : ""}
-      ${missingProviders()}
+      ${D.continuation ? continuationSource() : tabs("op", [tr("移除"), tr("编辑"), tr("创建")], D.op) + (D.op !== 2 ? source() : ratios())}
+      ${instructions()}${refs()}${missingProviders()}
     </div>
-    <div class="table">
-      <div class="line">
-        ${tabs("slots", [tr("4 席"), tr("6 席"), tr("8 席")], (D.slots - 4) / 2)}
-        <small>${tr("翻到正面参与生成 · 右键设置")}</small>
-        ${btn("results", `${tr("候选图")} · ` + items().length, "push flat")}${write()}
-      </div>
-      ${seatDeck()}
-    </div>
-  </section>
-  <aside>${refs()}<textarea id="prompt" placeholder="${D.continuation ? `${tr("写下这轮要改的地方和想保留的细节")}…` : `${tr("所有席位共用同一段提示词")}…`}">${esc(D.prompt)}</textarea>
-    <div class="stack"><div class="line"><b>${tr("已选")} <span id="seatCount">${enabled().length}</span> ${tr("席")}</b>${btn("library", tr("常用提示词"), "push flat")}</div>${deal()}</div>
-  </aside>`;
+    <div class="submitRow"><b>${tr("已选")} <span id="seatCount">${enabled().length}</span> ${tr("席")}</b>${deal()}</div>
+  </aside>
+  <section class="table">
+    <div class="line tableHead"><div class="tabs">${btn("desk",tr("牌桌"),inspecting ? "" : "on")}${btn("inspect",tr("看图对比"),inspecting ? "on" : "",!g)}</div>${tools}</div>
+    ${inspecting ? `<div class="inlinePreview"></div><div class="actions">${editActions(g)}${btn("export",tr("导出 PNG"))}${AI.saveBeside ? btn("saveBeside",tr("存回原路径")+(selection.length>1?" · "+selection.length:""),"",savingBeside) : ""}${btn("open",tr("在 Photoshop 打开"),"push")}${btn("select",tr("选中同批"))}</div>` : seatDeck()}
+    <div class="tray">${strip(true)}</div>
+  </section>`;
 }
 const connections = {
   mcp: { read: AI.mcp, render: mcpControls },
@@ -1066,19 +1169,27 @@ function followControls(s) {
 let pluginState,
   pluginVersion,
   pluginBusy = false;
+function pluginStatus(state) {
+  if (!state.versions?.length) return tr("未检测到 Photoshop");
+  if (!state.installed) return tr("未安装");
+  if (state.restartRequired) return tr("等待重启");
+  return state.registered === false ? tr("待启用") : tr("已安装");
+}
 function pluginEntry() {
-  if (!pluginState?.available) return "";
-  const status = pluginState.restartRequired
-    ? tr("等待重启")
-    : pluginState.installed
-      ? tr("已安装")
-      : tr("未安装");
-  return btn("plugin:show", `${tr("Photoshop 联动插件")} · ` + status);
+  return pluginState?.available
+    ? btn("plugin:show", tr("Photoshop 联动插件") + " · " + pluginStatus(pluginState)) : "";
 }
 function pluginSetup() {
-  const { versions = [], installed, restartRequired, message } = pluginState;
+  const { versions = [], installed, restartRequired, registered } = pluginState;
   const ps = versions.find((item) => item.id === pluginVersion);
-  const status = restartRequired ? tr("等待重启") : installed ? tr("已安装") : tr("未安装");
+  const status = pluginStatus(pluginState);
+  const guidance = !ps ? "" : !installed
+    ? tr("安装后可从 Photoshop 菜单打开 AI 发牌手。")
+    : restartRequired
+      ? tr("插件已更新。下次启动 Photoshop 时生效，现在可以继续工作。")
+      : registered === false
+        ? tr("插件已安装。请打开 Photoshop 后启用自动获取选区，无需重启。")
+        : tr("联动已配置，无需修复或重启 Photoshop。");
   const list = versions
     .map(
       (item, i) =>
@@ -1101,23 +1212,23 @@ function pluginSetup() {
     `
     <div class="connectionBox">
       ${hostInfo}
-      <span>${tr("文件")} → ${tr("自动")} → ${tr("AI 发牌手 · 牌桌 / 图像工具")}</span>
-      <small>${tr("授权安装后，插件会在")}「${tr("脚本事件管理器")}」${tr("中注册启动和选区事件。开启")}「${tr("随 Photoshop 启动 AI 发牌手")}」${tr("即可随 Photoshop 启动。")}</small>
-      ${message ? `<span role="status">${esc(message)}</span>` : ""}
-      ${ps?.running && restartRequired ? `<small>${tr("重启时 Photoshop 会提示保存未保存的文档。")}</small>` : ""}
+      ${guidance ? `<strong role="status">${guidance}</strong>` : ""}
+      ${ps && installed && !restartRequired ? `<small>${tr("文件")} → ${tr("自动")} → ${tr("AI 发牌手 · 牌桌 / 图像工具")}</small>` : ""}
       <div class="line">
-        ${ps ? btn("plugin:install", installed ? tr("修复插件") : tr("安装插件"), restartRequired ? "" : "primary") : ""}
-        ${ps?.running && restartRequired ? btn("plugin:restart", tr("重启 Photoshop"), "primary") : ""}
+        ${ps && !installed ? btn("plugin:install", tr("安装插件"), "primary") : ""}
+        ${ps?.running && installed && !restartRequired && registered === false ? btn("plugin:register", tr("启用自动获取选区"), "primary") : ""}
         ${btn("plugin:status", tr("重新检测"), "flat")}
+        ${btn("close", tr("知道了"), "push" + (installed && (restartRequired || registered !== false) ? " primary" : ""))}
       </div>
     </div>
+    <details><summary>${tr("更多选项")}</summary>
+    ${ps?.running && installed && !restartRequired && registered !== false ? btn("plugin:register", tr("重新注册选区事件")) : ""}
     <div class="connectionBox">
       <b>${tr("可选停靠面板")}</b>
       <small>${tr("通过 Creative Cloud Desktop 打开 CCX 安装包，在 Photoshop 内停靠面板。")}</small>
       ${btn("plugin:uxp", tr("打开停靠版安装包"), "", !ps)}
     </div>
-    <div class="line"><b>${tr("云端 API")}</b><small>${tr("已配置")} ${services(readyProviders()).length} ${tr("家")}</small>${btn("settings", tr("API 配置"), "push flat")}</div>
-    ${installed && !restartRequired ? "" : btn("plugin:later", tr("稍后"), "flat")}
+    </details>
   `,
   );
 }
@@ -1143,19 +1254,13 @@ async function pluginAction(command, startup = false) {
     if (!state?.available) return;
     pluginState = state;
     const versions = state.versions || [];
-    if (!versions.some((item) => item.id === pluginVersion))
+    if (state.selectedId) pluginVersion = state.selectedId;
+    else if (!versions.some((item) => item.id === pluginVersion))
       pluginVersion = (versions.find((item) => item.running) || versions[0])
         ?.id;
     if (drawer === "settings" && $("#pluginEntry"))
       $("#pluginEntry").innerHTML = pluginEntry();
-    if (command === "later") {
-      if (drawer === "plugin") close();
-    } else if (
-      drawer === "plugin" ||
-      (startup && state.showSetup && !modal.open)
-    ) {
-      pluginSetup();
-    }
+    if (drawer === "plugin" && modal.open && command !== "uxp") pluginSetup();
   } catch (error) {
     if (!startup) notice(error.message);
   } finally {
@@ -1300,7 +1405,9 @@ function render() {
   const look = S.settings.theme + document.documentElement.lang;
   if (windowLook !== look) {
     windowLook = look;
-    AI.appearance(S.settings.theme === "dark", floating ? tr("AI发牌手") : tr("AI 发牌手"),document.documentElement.lang).catch(() => {});
+    document.documentElement.className = (floating ? "float " : "") + S.settings.theme;
+    const rgb = getComputedStyle($("header")).backgroundColor.match(/[0-9]+/g)?.slice(0,3).map(Number);
+    AI.appearance(S.settings.theme === "dark", floating ? tr("AI发牌手") : tr("AI 发牌手"), document.documentElement.lang, rgb).catch(() => {});
   }
   if (draggingFusion || (pressedCard?.isConnected && view === "dealer")) {
     deferredRender = true;
@@ -1322,7 +1429,7 @@ function render() {
           S.settings.alwaysOnTop ? tr("已置顶") : tr("置顶"),
           S.settings.alwaysOnTop ? "on" : "",
         )
-      : `<nav>${Object.entries(views())
+      : `<nav>${Object.entries(views()).filter(([k]) => k !== "studio")
           .map(([k, [name, icon]]) =>
             btn(
               "view:" + k,
@@ -1340,11 +1447,28 @@ function render() {
     iconButton("theme", S.settings.theme === "dark" ? "sun" : "moon", S.settings.theme === "dark" ? tr("浅色") : tr("深色")) +
     iconButton("settings", "gear", tr("设置")) +
     (floating ? iconButton("dock", "dock", tr("回到主窗")) + iconButton("collapse", "collapse", tr("收起")) : "");
+  const previous = $(".inlinePreview");
+  const trayScroll = $(".tray .strip")?.dataset.page === String(page) ? $(".tray .strip").scrollLeft : 0;
   $("main").className = view;
   $("main").innerHTML =
     view === "dealer" ? dealer() : sidebar() + (floating ? "" : result());
   $(floating ? "aside" : "main").style.zoom = scale / 100;
-  if (view === "dealer") paintFrames();
+  const host = $(".inlinePreview");
+  const key = host && JSON.stringify([chosen().id, S.settings.language, selection, items().map(g => g.id)]);
+  if (host && previous?.dataset.key === key) host.replaceWith(previous);
+  else {
+    previous?.disposeZoom?.();
+    if (host) {
+      host.dataset.key = key;
+      openPreview(chosen().id, false, savedCompareMode(), "", host);
+    }
+  }
+  const tray = $(".tray .strip");
+  if (tray) {
+    tray.dataset.page = page;
+    tray.scrollLeft = trayScroll;
+  }
+  if ($(".deck")) paintFrames();
   if (active && $("#prompt")) {
     $("#prompt").focus({ preventScroll: true });
     $("#prompt").setSelectionRange(start, end);
@@ -1442,6 +1566,17 @@ async function toggleSavedKey(id, read = AI.readSavedKey) {
   $("#revealKey").textContent = tr("隐藏");
   $("#revealKey").setAttribute("aria-pressed", "true");
 }
+function providerNav(current) {
+  const list = providerList();
+  return [true,false].map(ready=>{
+    const group = list.filter(p=>!!p.keySource===ready);
+    if (!group.length) return "";
+    return `<small>${tr(ready?"已配置":"未配置")} · ${group.length}</small>`+group.map(p=>{
+      const active = current===p || isArk(p)&&isArk(current);
+      return `<button class="${active?"on":""} ${ready?"":"noKey"}" data-act="settings:${P.indexOf(active?current:p)}" title="${esc(serviceName(p))}" aria-pressed="${active}">${brand(p)}<span class="clip">${esc(serviceName(p))}</span><b class="push">${ready?"✓":"＋"}</b></button>`;
+    }).join("");
+  }).join("")+btn("new","＋ "+tr("新增接口"));
+}
 function refreshKeyControls() {
   const service = $("#service");
   if (!service || drawer !== "settings") return;
@@ -1449,7 +1584,8 @@ function refreshKeyControls() {
     p = P[i];
   if (!p) return;
   service.innerHTML = options(p.id);
-  $("#missingSettings").innerHTML = missingProviders("settings");
+  $("#providerNav").innerHTML = providerNav(p);
+  if ($("#discover")) $("#discover").disabled = !p.keySource;
   hideSavedKey();
   $("#revealKey").disabled = $("#copyKey").disabled = !p.keySource;
   $("#keySource").textContent = keyStatus(p.keySource);
@@ -1457,40 +1593,58 @@ function refreshKeyControls() {
   showSavedKey(p);
   $(`[data-act="clear:${i}"]`).disabled = p.keySource !== "own";
 }
+function profileEditor(p,i) {
+  const {name="",icon=""} = profileFor(p);
+  const original = isArk(p) ? tr("火山方舟") : p.originalName;
+  return `<div id="profileEditor" class="stack" hidden>
+    <div class="line"><span id="profilePreview">${brand(p)}</span><input class="grow" id="profileName" maxlength="32" aria-label="${tr("显示名称")}" placeholder="${esc(original)}" value="${esc(name)}"></div>
+    <div class="presetIcons">${presetIcons.map(key=>`<button title="${key}" aria-label="${key}" data-act="profileIcon:${i}:${key}" aria-pressed="${icon===key}">${brand(p,key)}</button>`).join("")}</div>
+    <div class="line">${btn("profileIcon:"+i+":upload",tr("上传图片"))}${btn("profileIcon:"+i+":reset",tr("恢复默认"),"flat")}${btn("profileSave:"+i,tr("保存"),"primary push")}</div>
+  </div>`;
+}
 async function settings(i = P.findIndex((p) => p.keySource), warning = "") {
   if (!P[i]) i = 0;
   const p = P[i],
     has = p.keySource;
   const current =
-    D.seats.find((x) => x.provider === p.id)?.model || p.models[0].id;
+    D.seats.find((x) => x.provider === p.id)?.model || defaultModel(p);
   show(
     "settings",
     tr("设置"),
     `${warning ? `<small role="alert">${esc(warning)}</small>` : ""}
- <div class="line"><b>v${dealerVersion}</b>${btn("checkUpdate",tr("检测更新"),"push")}${btn("releaseNotes",tr("更新日志"))}</div>
- <div id="pluginEntry">${pluginEntry()}</div>
- <div class="line"><b>${tr("厂商")} · ${services(P).length}</b>${btn("reload", tr("从 PCS 刷新"), "push")}${btn("new", `＋ ${tr("新增接口")}`)}</div>
- <select id="service" aria-label="${tr("厂商")}">${options(p.id)}</select>
- ${billingPicker(p)}
+ <div class="tabs settingsTabs">${["厂商与模型","Photoshop 联动","关于"].map((label,j)=>btn("pref:"+j,tr(label),j?"":"on")).join("")}</div>
+ <div class="providerLayout" data-pref="0">
+ <div id="providerNav">${providerNav(p)}</div>
+ <div class="stack providerDetail">
+ <select hidden id="service" aria-label="${tr("厂商")}">${options(p.id)}</select>
+ <div class="line"><button id="profileTitle" data-act="profileEdit:${i}" class="flat">${brand(p)}<strong class="clip">${esc(serviceName(p))}</strong><span>${tr("编辑")}</span></button>${AI.reload ? btn("reload",tr("从 PCS 同步"),"push") : ""}</div>
+ ${profileEditor(p,i)}
  <small id="serviceUrl">${esc(p.baseUrl)}</small>
- <div id="missingSettings">${missingProviders("settings")}</div>
- <b>${tr("模型")} · ${p.models.length}</b>
- <div class="line">${modelChoice(p, current)}${btn("use:" + i, tr("使用模型"))}</div>
- <input id="customId" aria-label="${tr("自定义模型 ID")}" placeholder="${tr("输入自定义模型 ID")}" hidden>
- <hr><b>API Key · <span id="keySource">${keyStatus(has)}</span></b>
+ ${billingPicker(p)}
+ <hr><div class="line"><b>API Key</b><small class="push" id="keySource">${keyStatus(has)}</small></div>
  <div class="line">
  <input class="grow" id="key" type="password" autocomplete="off" placeholder="${keyPlaceholder(has)}">
  <input class="grow" id="savedKey" type="text" readonly hidden spellcheck="false" aria-label="${tr("已保存密钥")}" autocomplete="off">
  <button id="revealKey" data-act="reveal:${i}" title="${tr("显示已保存密钥")}" aria-pressed="false" ${has ? "" : "disabled"}>${tr("显示")}</button>
  <button id="copyKey" data-act="copy-key:${i}" title="${tr("复制已保存密钥")}" ${has ? "" : "disabled"}>${tr("复制")}</button></div>
  <div class="line">${btn("key:" + i, tr("保存密钥"), "primary")}${btn("clear:" + i, tr("移除独立密钥"), "", has !== "own")}</div>
- <small>${tr("密钥仅在本机使用。刷新会同步 PCS 的厂商和模型，保留手填配置。生成按服务商标准计费。")}</small><hr>
+ <hr><div class="line"><b>${tr("模型")} · ${p.models.length}</b>${AI.discover ? `<button id="discover" data-act="discover:${i}" class="push on" ${has?"":"disabled"}>↻ ${tr("在线获取模型")}</button>` : ""}</div>
+ <div class="modelList">${p.models.map((m,j)=>`<button data-act="chooseModel:${j}" aria-pressed="${m.id===current}"><span>${esc(m.id)}</span></button>`).join("")}</div>
+ <div hidden>${modelChoice(p,current)}</div>
+ ${btn("manualModel","＋ "+tr("自定义模型 ID"),"flat manual")}
+ <input id="customId" aria-label="${tr("自定义模型 ID")}" placeholder="${tr("输入自定义模型 ID")}" hidden>
+ <small>${tr("密钥仅在本机使用。从 PCS 同步厂商和模型时保留手填配置。生成按服务商标准计费。")}</small>
+ <div class="line">${btn("use:"+i,tr("设为默认并使用"),"primary push")}</div></div></div>
+ <div data-pref="1" hidden class="stack"><div id="pluginEntry">${pluginEntry()}</div>
  <b>${tr("Photoshop 联动")}</b>
  <small>${tr("在 Photoshop 中框选，用 AI 修改，再将结果放回原位。")}</small>
  <fieldset id="followControls" class="stack" aria-label="${tr("选区与置入")}"></fieldset>
  <fieldset id="railControls" class="stack" aria-label="${tr("悬浮入口与启动")}"></fieldset>
+ </div><div data-pref="2" hidden class="stack">
+ <div class="line"><b>v${dealerVersion}</b>${btn("checkUpdate",tr("检测更新"),"push")}${btn("releaseNotes",tr("更新日志"))}</div>
+ <div id="aboutUpdate" class="line" hidden role="status"></div>
  <hr><div class="line"><b>PhotoCraft Station · PCS</b>${btn("pcs", tr("查看 GitHub 项目"), "push")}</div>
- <small class="pcsIntro">${tr("想把画面往外扩?需要更丝滑、更流畅的ps体验？欢迎下载PhotoCraft station 体验，内置AI发牌手和大量痛点解决爽点功能加入。")}</small>`,
+ <small class="pcsIntro">${tr("想用扩图功能，体验更丝滑、更流畅的修图操作？\n推荐下载体验 Photoshop 的开源平替软件 PhotoCraft Station。它内置 AI 发牌手等多项特色功能，解决 Photoshop 使用中的常见痛点。")}</small></div>`,
   );
   $("#pick").add(new Option(`${tr("自定义模型")}…`, ""));
   showSavedKey(p);
@@ -1529,7 +1683,7 @@ async function submit() {
       D.prompt,
       D.continuation?.id,
       D.refs,
-      D.ratio,
+      D.ratio, D.resolution, D.quality,
       D.count,
       selectedModels(),
     ]);
@@ -1578,7 +1732,7 @@ async function submit() {
       count: view === "dealer" ? s.count : D.count,
       prompt:
         D.op === 0 && D.prompt.trim() ? `${tr("移除并补全背景")}：` + prompt : prompt,
-      size: ["1024x1024", "1536x1024", "1024x1536"][D.ratio],
+      ...(operation() === "create" ? creationOptions(s).spec : {}),
     }));
     sent = true;
     const [t] = await AI.submit(specs);
@@ -1615,7 +1769,13 @@ async function action(key) {
       close();
       return remember === undefined ? fn?.() : fn?.(remember);
     }
+    case "desk":
+      inspecting = false;
+      return render();
+    case "inspect":
+      return inspectResult(v || selection[0] || chosen()?.id, false, !v && selection.length>0);
     case "view":
+      if (v === "dealer" && inspecting) return action("desk");
       if (v === "tool") return AI.layout(S.detached ? "focus" : "detach");
       if (v === view) return;
       switchWorkspace(v);
@@ -1710,15 +1870,28 @@ async function action(key) {
       return changeSlots(i);
     case "seat-settings":
       return seatSettings(i);
+    case "seatProvider":
+    case "seatModel": {
+      const seat = D.seats[i];
+      const route = k==="seatProvider" ? P[Number(n)] : byId(seat.provider);
+      if (!route || (k==="seatProvider" && route.id===seat.provider)) return;
+      const model = k==="seatProvider" ? defaultModel(route) : route.models[Number(n)]?.id;
+      if (!model) return;
+      Object.assign(seat,{provider:route.id, model, extra:[]});
+      save();
+      render();
+      return seatSettings(i);
+    }
     case "billing": {
       const seat = D.seats[i], p = P[Number(n)];
       if (!isArk(p) || !isArk(byId(seat.provider)) || seat.provider === p.id) return;
-      Object.assign(seat, { provider: p.id, model: p.models[0].id, extra: [] });
+      Object.assign(seat, { provider: p.id, model: defaultModel(p), extra: [] });
       save();
       render();
       return seatSettings(i);
     }
     case "seat-result":
+      if (view === "dealer" && !modal.open) return inspectResult(v);
       focusId = v;
       selection = [v];
       page = Math.max(0, Math.floor(items().findIndex((g) => g.id === v) / 12));
@@ -1781,6 +1954,9 @@ async function action(key) {
       D.refs.push(...added);
       break;
     }
+    case "previewRef":
+      if (D.refs[i]) show("zoom", tr("参考图")+" · "+(i+1)+" / "+D.refs.length, picture(D.refs[i].file,"zoom"));
+      return;
     case "unref":
       D.refs.splice(i, 1);
       break;
@@ -1849,6 +2025,24 @@ async function action(key) {
       break;
     case "mask":
       return show("zoom", tr("选区蒙版"), picture(S.host.maskFile, "zoom"));
+    case "saveBeside": {
+      if (savingBeside) return;
+      savingBeside = true;
+      const ids = selection.length ? [...selection] : [chosen().id];
+      const button = () => $('[data-act="saveBeside"]');
+      if (button()) button().disabled = true;
+      try {
+        const result = await AI.saveBeside(ids);
+        if (!result.canceled) notice(result.files.length===1 && result.ok
+          ? tr("已导出 PNG")+" · "+result.file
+          : tr("已导出 PNG")+" · "+result.files.length+" / "+ids.length+
+            (result.failed.length ? " · "+result.failed[0].reason : ""));
+      } finally {
+        savingBeside = false;
+        if (button()) button().disabled = false;
+      }
+      return;
+    }
     case "export": {
       const r = await AI.exportImage(chosen().id);
       if (!r.canceled) notice(r.ok ? tr("已导出 PNG") : r.reason);
@@ -1913,13 +2107,25 @@ async function action(key) {
       await settings(i);
       $("#key")?.focus({preventScroll:true});
       return;
+    case "toggleStudio": {
+      const routes = isArk(P[i]) ? P.map((p,j)=>isArk(p)?j:-1).filter(j=>j>=0) : [i];
+      if (routes.some(j=>D.seats[j].on)) routes.forEach(j=>D.seats[j].on=false);
+      else D.seats[i].on=true;
+      break;
+    }
+    case "dropStudio":
+      D.seats[i].on=false;
+      break;
+    case "studioAdd":
+      return show("studioAdd",tr("添加模型"),providerList().flatMap(p=>isArk(p)?P.filter(isArk):[p]).map(p=>
+        btn((p.keySource?"multi:":"settings:")+P.indexOf(p),brand(p)+esc(p.name)+(p.keySource?"":" · "+tr("未配置")))).join(""));
     case "multi": {
       const s = D.seats[i],
         p = byId(s.provider);
       return show(
         "multi",
         p.name + ` · ${tr("选择模型")}`,
-        `<div class="choices">${p.models.map((m) => `<label><input name="chosen" type="checkbox" value="${esc(m.id)}" ${(view !== "tool" || s.on) && [s.model, ...s.extra].includes(m.id) ? "checked" : ""}>${isArk(p) ? billingName(p) + " · " : ""}${esc(m.id)}</label>`).join("")}</div>${btn("apply:" + i, tr("确定"), "primary")}`,
+        `<div class="choices">${p.models.map((m) => `<label><input name="chosen" type="checkbox" value="${esc(m.id)}" ${s.on && [s.model, ...s.extra].includes(m.id) ? "checked" : ""}>${isArk(p) ? billingName(p) + " · " : ""}${esc(m.id)}</label>`).join("")}</div>${btn("apply:" + i, tr("确定"), "primary")}`,
       );
     }
     case "apply": {
@@ -1928,7 +2134,7 @@ async function action(key) {
         (el) => el.value,
       );
       if (!model && view !== "tool") return notice(tr("请至少选择一个模型"));
-      if (view === "tool") D.seats[i].on = !!model;
+      if (view !== "dealer") D.seats[i].on = !!model;
       if (model) Object.assign(D.seats[i], { model, extra });
       close();
       break;
@@ -1956,6 +2162,99 @@ async function action(key) {
     case "releaseNotes": return releaseNotes();
     case "releasePage": return AI.openRelease();
     case "pcs": return AI.openPCS();
+    case "profileEdit": {
+      const editor = $("#profileEditor");
+      editor.hidden = !editor.hidden;
+      if (!editor.hidden) $("#profileName").focus();
+      return;
+    }
+    case "profileIcon": {
+      const editor = $("#profileEditor");
+      let icon = n;
+      if (n==="upload") {
+        const file = await AI.pickComparison();
+        if (!file) return;
+        const img = new Image();
+        img.src = file.url;
+        await img.decode();
+        if (!editor.isConnected) return;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 128;
+        const scale = 128 / Math.max(img.naturalWidth,img.naturalHeight);
+        const w = img.naturalWidth*scale, h = img.naturalHeight*scale;
+        canvas.getContext("2d").drawImage(img,(128-w)/2,(128-h)/2,w,h);
+        icon = canvas.toDataURL("image/png");
+      } else if (n==="reset") {
+        icon = "";
+        $("#profileName").value = "";
+      }
+      editor.dataset.icon = icon;
+      $("#profilePreview").innerHTML = brand(P[i],icon);
+      for (const b of editor.querySelectorAll(".presetIcons button")) b.setAttribute("aria-pressed",String(b.dataset.act===key));
+      return;
+    }
+    case "profileSave": {
+      const p = P[i], editor = $("#profileEditor");
+      const name = $("#profileName").value.trim();
+      const icon = editor.dataset.icon ?? profileFor(p).icon ?? "";
+      await AI.set("settings.providerProfile",{id:profileKey(p),name,icon});
+      await sync();
+      if (!editor.isConnected) return;
+      const current = byId(p.id);
+      $("#providerNav").innerHTML = providerNav(current);
+      $("#profileTitle").innerHTML = brand(current)+`<strong class="clip">${esc(serviceName(current))}</strong><span>${tr("编辑")}</span>`;
+      editor.hidden = true;
+      return;
+    }
+    case "pref":
+      if (!modal.style.height) modal.style.height = getComputedStyle(modal).height;
+      modal.scrollTop = 0;
+      hideSavedKey();
+      modal.querySelectorAll("[data-pref]").forEach(el=>el.hidden=el.dataset.pref!==v);
+      modal.querySelectorAll(".settingsTabs button").forEach((el,j)=>el.classList.toggle("on",j===i));
+      return;
+    case "chooseModel":
+    case "manualModel": {
+      const pick=$("#pick");
+      pick.selectedIndex=k==="manualModel"?pick.options.length-1:i;
+      pick.dispatchEvent(new Event("change",{bubbles:true}));
+      return;
+    }
+    case "discover": {
+      const button=$("#discover"), id=P[i].id;
+      if (!button || button.disabled) return;
+      button.disabled=true;
+      const label=button.textContent;
+      button.textContent=tr("获取中")+"…";
+      try {
+        const {added,found}=await AI.discover(id);
+        if (added) await sync({type:"models"});
+        if (!button.isConnected) return;
+        const provider=byId(id);
+        if (added && provider) {
+          const pick=$("#pick"), selected=pick.value;
+
+          for (const m of provider.models) {
+            if ([...pick.options].some(o=>o.value===m.id)) continue;
+            const option=new Option(m.id,m.id);
+            pick.add(option,pick.options.length-1);
+            const row=document.createElement("button");
+            row.dataset.act="chooseModel:"+(pick.options.length-2);
+            row.textContent=m.id;
+            $(".modelList").append(row);
+          }
+          pick.value=selected;
+          button.parentElement.querySelector("b").textContent=tr("模型")+" · "+provider.models.length;
+        }
+        notice(!found?tr("未找到匹配的图像模型"):added?tr("新增模型")+" · "+added:tr("模型已是最新"));
+      } catch (e) {
+        if (button.isConnected) notice(tr("获取失败，已保留原列表")+(String(e.message).match(/HTTP [0-9]+/)?.[0] || ""));
+      } finally {
+        button.disabled=false;
+        button.textContent=label;
+      }
+      return;
+    }
     case "reload":
       await AI.reload();
       await sync({ type: "models" });
@@ -1974,6 +2273,7 @@ async function action(key) {
         await AI.addModel(p.id, model);
         await sync({ type: "models" });
       }
+      localStorage.setItem("defaultModel:"+p.id,model);
       const seat = D.seats.find(
         (s, j) => s.provider === p.id && (view !== "dealer" || j < D.slots),
       );
@@ -2061,6 +2361,8 @@ document.addEventListener("contextmenu", (e) => {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button") ||
     (!e.target.closest("select,input,label") && e.target.closest(".slot")?.querySelector(".card"));
+  if ((e.metaKey || e.ctrlKey || e.shiftKey) && b?.dataset.act?.startsWith("inspect:"))
+    return action("pick:" + b.dataset.act.slice(8)).catch(err => notice(err.message));
   if (b && b.dataset.act) return action(b.dataset.act).catch((err) => notice(err.message));
   if (e.target.dataset.src) openPreview(e.target.dataset.src);
 });
@@ -2098,6 +2400,12 @@ document.oninput = (e) => {
 };
 document.onchange = (e) => {
   const el = e.target;
+  if (["quality","resolution"].includes(el.dataset.output)) {
+    D[el.dataset.output] = el.value;
+    save();
+    $(".creation").outerHTML = ratios();
+    return;
+  }
   if (el.dataset.fusion) {
     fusionSave = saveFusion(el);
     return;
@@ -2109,21 +2417,29 @@ document.onchange = (e) => {
     return pluginAction("status");
   }
   if (el.id === "pick") {
+    modal.querySelectorAll(".modelList button").forEach((b,j)=>b.setAttribute("aria-pressed",String(el.selectedIndex===j)));
     $("#customId").hidden = !!el.value;
     if (!el.value) $("#customId").focus();
     return;
   }
-  if (el.dataset.provider !== undefined) {
+  if (el.dataset.bill !== undefined) {
+    const from = Number(el.dataset.bill), to = Number(el.value);
+    el.value = String(from);
+    if (!isArk(P[from]) || !isArk(P[to])) return;
+    if (!P[to].keySource) return settings(to);
+    D.seats[from].on=false;
+    D.seats[to].on=true;
+  } else if (el.dataset.provider !== undefined) {
     const p = P[Number(el.value)],
       seat = D.seats[el.dataset.provider];
     seat.provider = p.id;
-    seat.model = p.models[0].id;
+    seat.model = defaultModel(p);
   } else if (el.dataset.model !== undefined) {
     const seat = D.seats[el.dataset.model];
     const p = byId(el.selectedOptions[0]?.dataset.route);
     if (!p || !p.models.some(m => m.id === el.value)) return;
     if (seat.provider !== p.id && !(isArk(p) && isArk(byId(seat.provider)))) return;
-    Object.assign(seat, { provider: p.id, model: el.value, extra: [] });
+    Object.assign(seat, { provider: p.id, model: el.value, extra: view==="studio" ? seat.extra.filter(id=>id!==el.value) : [] });
   } else if (el.dataset.seat !== undefined)
     D.seats[el.dataset.seat].on = el.checked;
   else return;
@@ -2143,12 +2459,50 @@ document.onkeydown = (e) => {
     }
     return;
   }
+  if (inspecting && !e.altKey && !e.metaKey && !e.ctrlKey &&
+      !e.target.closest?.("input,textarea,select,[contenteditable]") &&
+      ["ArrowLeft","ArrowRight"].includes(e.key)) {
+    const list = items();
+    if (list.length < 2) return;
+    e.preventDefault();
+    const step = e.key === "ArrowLeft" ? -1 : 1;
+    return inspectResult(list[(list.indexOf(chosen()) + step + list.length) % list.length].id);
+  }
   if (e.metaKey && e.key === "Enter") {
     e.preventDefault();
     action(e.shiftKey ? "write" : "submit").catch((err) => notice(err.message));
   }
 };
+// Match the exact label emitted by PhotoshopBridge.resultName, including past jobs.
+function pastedPrompt(text) {
+  if (!text.includes(" · ")) return text;
+  const ids = new Set([...P.flatMap(p=>p.models.map(m=>m.id)),
+    ...S.tasks.map(t=>t.modelId), ...S.gallery.map(g=>g.modelId)]);
+  const labels = new Set();
+  for (const id of ids) {
+    if (!id) continue;
+    labels.add(id);
+    labels.add(id.replace(/^gpt-image-/, "GPT ")
+      .replace(/^doubao-seedream-/, "Seedream ")
+      .replace(/^qwen-image-/, "千问 Image ")
+      .replace(/-(turbo|sunburst|flare|pro|flash)$/i, (_,word)=>" "+word[0].toUpperCase()+word.slice(1)));
+  }
+  return text.replace(/^([^\r\n·]+?) · (?=\S)/gm, (prefix,name)=>labels.has(name)? "" : prefix);
+}
 document.onpaste = (e) => {
+  if (!modal.open && e.target.id==="prompt") {
+    const raw=e.clipboardData.getData("text/plain");
+    const cleaned=pastedPrompt(raw);
+    if (cleaned!==raw) {
+      e.preventDefault();
+      const input=e.target;
+      if (!document.execCommand("insertText",false,cleaned)) {
+        input.setRangeText(cleaned,input.selectionStart,input.selectionEnd,"end");
+        input.dispatchEvent(new Event("input",{bubbles:true}));
+      }
+      return;
+    }
+  }
   if (!modal.open && e.clipboardData.files.length) {
     e.preventDefault();
     action("paste").catch((err) => notice(err.message));
@@ -2170,10 +2524,11 @@ async function sync(event = {}) {
   const old = S;
   S = s;
   setLanguage(S.settings.language);
-  for (const p of providers) {
-    if (isArk(p)) p.name = serviceName(p) + " · " + billingName(p);
-  }
   P = providers;
+  for (const p of providers) {
+    p.originalName = p.name;
+    p.name = serviceName(p) + (isArk(p) ? " · " + billingName(p) : "");
+  }
   if (
     !D ||
     event.type === "models" ||
@@ -2208,7 +2563,7 @@ async function sync(event = {}) {
     focusId = items()[0]?.id;
   }
   render();
-  if (!old) pluginAction("status", !floating).then(afterUpgrade);
+  if (!old) pluginAction("status", true).then(afterUpgrade);
   if (event.type === "credentials") refreshKeyControls();
   if (event.type === "task-error") notice(problem(event.error));
   if (event.type === "handoff" && !event.result.ok) notice(event.result.reason);
@@ -2237,7 +2592,7 @@ async function remoteControl(command) {
     return true;
   }
   if (op === "compare" && ["wipe","pair"].includes(value)) {
-    localStorage.setItem("compareMode", value);
+    await rememberCompareMode(value);
     return true;
   }
   if (op === "selection" && ["previous","next"].includes(value)) {
@@ -2248,8 +2603,8 @@ async function remoteControl(command) {
   if (floating || !["card","slots"].includes(op)) return false;
   if (view !== "dealer") await action("view:dealer");
   if (op === "slots") {
-    if (!["4","6","8"].includes(value)) return false;
-    changeSlots((Number(value)-4)/2);
+    if (!["2","4","6","8"].includes(value)) return false;
+    changeSlots((Number(value)-2)/2);
     return true;
   }
   const i = command.seat - 1;

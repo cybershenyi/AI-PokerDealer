@@ -98,7 +98,7 @@ function openWindow(view = "dealer", float = false) {
   const width = Math.min(area.width, saved.width || (float ? 358 : 1180)),
     height = Math.min(area.height, saved.height || (float ? 790 : 820));
   const w = new BrowserWindow({
-    title: "AI发牌手 · 1.0.1",
+    title: "AI发牌手 · 1.1",
     width,
     height,
     x: Math.max(
@@ -517,9 +517,24 @@ ipcMain.handle("core:state", () => ({
   detached: mac ? mac.detached() : windows.has("float"),
 }));
 ipcMain.handle("core:set", (_, key, v) => {
+  if (key === "settings.providerProfile") {
+    const {id,name,icon} = v || {};
+    if (!listModels(store).some(p=>p.id===id) || typeof name!=="string" || name.length>32 ||
+        typeof icon!=="string" || icon.length>160000 ||
+        (icon && !/^(?:[a-z0-9-]+|data:image\/png;base64,[A-Za-z0-9+/]+=*)$/.test(icon)))
+      throw Error("厂商名称或头像无效");
+    const profiles = {...store.state.settings.providerProfiles};
+    if (name || icon) profiles[id] = {name,icon};
+    else delete profiles[id];
+    store.set("settings.providerProfiles",profiles);
+    bus({type:"settings",key});
+    return;
+  }
   if (key === "settings.fusion") {
     if (!v || !require("./core/fusion").valid(v)) throw Error("融合强度无效");
     v = { edge: v.edge, deep: v.deep };
+  } else if (key === "settings.compareMode") {
+    if (!["wipe","pair"].includes(v)) throw Error("无效对比模式");
   } else if (key === "settings.language") {
     if (!["zh-CN", "zh-Hant", "en", "ja", "ko"].includes(v)) throw Error("无效语言");
   } else if (!["settings.theme", "prompts"].includes(key))
@@ -550,6 +565,23 @@ ipcMain.handle("ui:model", (_, id, model) => {
     [id]: [...new Set([model, ...(saved[id] || [])])],
   });
   bus({ type: "models" });
+});
+ipcMain.handle("ui:discover", async (_, id) => {
+  const p = listModels(store).find(x => x.id === id);
+  if (!p) throw Error("厂商不存在");
+  const key = await savedCredential(id);
+  if (!key) throw Error("请先配置 API Key");
+  const models = await require("./core/discover").discover(p,key);
+  const current = listModels(store).find(x => x.id === id);
+  if (!current || p.baseUrl !== current.baseUrl || p.protocol !== current.protocol)
+    throw Error("厂商配置已变化，请重新获取");
+  const added = models.filter(id => !current.models.some(m => m.id === id));
+  if (added.length) {
+    const saved = store.state.settings.extraModels || {};
+    store.set("settings.extraModels", {...saved,[id]:[...(saved[id] || []),...added]});
+    bus({ type:"models" });
+  }
+  return {added:added.length,found:models.length};
 });
 ipcMain.handle("core:models", () => listModels(store));
 ipcMain.handle("ps:canWriteBack", (_e, galleryId) =>
@@ -632,7 +664,7 @@ function submit(specs) {
       t.parentId,
       t.refs?.map((r) => r.id),
       t.operation,
-      t.size,
+      t.size, t.aspectRatio, t.resolution, t.quality,
       t.count,
     ]);
   const live = new Set(
@@ -675,6 +707,8 @@ ipcMain.handle("tasks:retry", (_, id) => {
   });
   engine.enqueue([t]);
 });
+const beside = require("./core/saveBeside");
+ipcMain.handle("gallery:saveBeside", (_e,id) => beside.saveBeside(store,dialog,id));
 ipcMain.handle("gallery:export", async (_e, galleryId) => {
   const src = safeFile(galleryId);
   if (!src) return { ok: false, reason: "候选原图不存在" };
@@ -738,7 +772,8 @@ ipcMain.handle("gallery:importFile", async () => {
       store.state.settings.galleryDir,
       id + path.extname(src),
     );
-    fs.copyFileSync(src, dest);
+    fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+    beside.remember(store,dest,src);
     out.push({ id, file: dest, name: path.basename(src) });
   }
   return out;

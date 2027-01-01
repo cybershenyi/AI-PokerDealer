@@ -74,44 +74,52 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     get { UserDefaults.standard.bool(forKey: "QuitWithPhotoshop") }
     set { UserDefaults.standard.set(newValue, forKey: "QuitWithPhotoshop") }
   }
-  private var reopeningPS = false
+  // Changing the level does not make a window key or activate this process.
+  // The linked rail controls its own visibility and the explicit pin is global.
+  @objc private func foregroundChanged(_ notification: Notification) {
+    syncWindowLevels()
+  }
+  private func syncWindowLevels() {
+    let front = NSWorkspace.shared.frontmostApplication
+    let photoshopFront = front?.bundleIdentifier?.lowercased() == "com.adobe.photoshop"
+    let dealerFront = front?.processIdentifier == getpid()
+    let aboveHost = photoshopFront || (dealerFront && photoshopApps().contains { !$0.isHidden })
+    for win in [main, panel].compactMap({ $0 }) where !rail.isLinked(win) {
+      let float = aboveHost || (win === panel && pinned)
+      let level: NSWindow.Level = float ? .floating : .normal
+      if win.level != level { win.level = level }
+    }
+  }
   private var pendingExit: DispatchWorkItem?
   @objc private func photoshopChanged(_ notification: Notification) {
     guard let ps = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
       ps.bundleIdentifier?.lowercased() == "com.adobe.photoshop" else { return }
+    syncWindowLevels()
     pendingExit?.cancel()
     pendingExit = nil
-    if notification.name == NSWorkspace.didTerminateApplicationNotification && quitWithPS && !reopeningPS {
+    if notification.name == NSWorkspace.didTerminateApplicationNotification && quitWithPS {
       checkExitWhenIdle()
     }
   }
+  #if TEST_UI
+  func simulatePhotoshopExit() {
+    UserDefaults.standard.setVolatileDomain(["QuitWithPhotoshop": true], forName: UserDefaults.argumentDomain)
+    checkExitWhenIdle()
+  }
+  #endif
+  @objc private func finishIdleExit() {
+    guard pendingExit != nil, quitWithPS, !quitting, !stopping, photoshopApps().isEmpty else { return }
+    pendingExit = nil
+    app.terminate(nil)
+  }
   private func checkExitWhenIdle() {
     let work = DispatchWorkItem { [weak self] in
-      guard let self, self.quitWithPS, !self.reopeningPS, !self.quitting,
+      guard let self, self.quitWithPS, !self.quitting,
         self.photoshopApps().isEmpty else { return }
       self.core.send(["type": "checkIdle"])
     }
     pendingExit = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
-  }
-  func openPhotoshop(_ path: String, _ id: Int) async {
-    reopeningPS = true
-    defer { reopeningPS = false }
-    let url = URL(fileURLWithPath: path, isDirectory: true)
-    func fail(_ error: String) { core.send(["type": "reply", "id": id, "error": error]) }
-    guard Bundle(url: url)?.bundleIdentifier?.lowercased() == "com.adobe.photoshop" else {
-      return fail("未找到对应的 Photoshop")
-    }
-    if let old = photoshopApps().first(where: { $0.bundleURL?.path == path }) {
-      guard old.terminate() else { return fail("请保存文档后重新启动 Photoshop") }
-      for _ in 0..<240 where !old.isTerminated { try? await Task.sleep(nanoseconds: 250_000_000) }
-      if !old.isTerminated { return fail("未退出 Photoshop，已保留打开的文档。") }
-    }
-    do {
-      _ = try await NSWorkspace.shared.openApplication(
-        at: url, configuration: NSWorkspace.OpenConfiguration())
-      core.send(["type": "reply", "id": id, "value": true])
-    } catch { fail("未能启动 Photoshop，请手动打开。") }
   }
   let service = SMAppService.mainApp
   var installed: Bool { Bundle.main.bundleURL.path.hasPrefix("/Applications/") }
@@ -123,6 +131,10 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     menu()
     NotificationCenter.default.addObserver(self, selector: #selector(screensChanged(_:)),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
+                 NSWorkspace.didUnhideApplicationNotification] {
+      NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(foregroundChanged(_:)), name: name, object: nil)
+    }
     for name in [NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didLaunchApplicationNotification] {
       NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(photoshopChanged(_:)), name: name, object: nil)
     }
@@ -145,7 +157,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     if quitting { app.reply(toApplicationShouldTerminate: true) } else { app.terminate(nil) }
   }
   @objc func reopenNotification(_ n: Notification) {
-    guard ready else { return }
+    guard ready, !quitting, !stopping else { return }
     if let token = n.userInfo?["token"] as? String, !token.isEmpty {
       core.send(["type": "handoff", "token": token])
     } else {
@@ -154,12 +166,15 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
+    guard !quitting, !stopping else { return false }
     if ready && main?.isVisible != true { open("dealer") } else { main?.makeKeyAndOrderFront(nil) }
     return false
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if stopping || !ready { return .terminateNow }
     if !quitting {
+      pendingExit?.cancel()
+      pendingExit = nil
       quitting = true
       core.send(["type": "terminate"])
     }
@@ -172,12 +187,12 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
   private var menuLanguage = "zh-CN"
   func menu() {
     let translated: [String:[String]] = [
-      "en":["AI Dealer","Hide AI Dealer","Quit AI Dealer","Edit","Undo","Redo","Cut","Copy","Paste","Select All","Workspace","AI Studio","Pop out panel","Window","Close","Minimize"],
-      "ja":["AI ディーラー","AI ディーラーを隠す","AI ディーラーを終了","編集","取り消す","やり直す","カット","コピー","貼り付け","すべて選択","ワークスペース","AI スタジオ","ミニパネル","ウインドウ","閉じる","しまう"],
-      "ko":["AI 딜러","AI 딜러 가리기","AI 딜러 종료","편집","실행 취소","다시 실행","잘라내기","복사","붙여넣기","모두 선택","작업 공간","AI 스튜디오","미니 패널","윈도우","닫기","최소화"],
-      "zh-Hant":["AI 發牌手","隱藏 AI 發牌手","結束 AI 發牌手","編輯","還原","重做","剪下","複製","貼上","全選","工作區","AI 創作台","小面板","視窗","關閉","最小化"]
+      "en":["AI Dealer","Hide AI Dealer","Quit AI Dealer","Edit","Undo","Redo","Cut","Copy","Paste","Select All","Workspace","Compare images","Pop out panel","Window","Close","Minimize"],
+      "ja":["AI ディーラー","AI ディーラーを隠す","AI ディーラーを終了","編集","取り消す","やり直す","カット","コピー","貼り付け","すべて選択","ワークスペース","画像比較","ミニパネル","ウインドウ","閉じる","しまう"],
+      "ko":["AI 딜러","AI 딜러 가리기","AI 딜러 종료","편집","실행 취소","다시 실행","잘라내기","복사","붙여넣기","모두 선택","작업 공간","이미지 비교","미니 패널","윈도우","닫기","최소화"],
+      "zh-Hant":["AI 發牌手","隱藏 AI 發牌手","結束 AI 發牌手","編輯","還原","重做","剪下","複製","貼上","全選","工作區","看圖對比","小面板","視窗","關閉","最小化"]
     ]
-    let labels = ["AI 发牌手","隐藏 AI 发牌手","退出 AI 发牌手","编辑","撤销","重做","剪切","复制","粘贴","全选","工作区","AI 创作台","AI 小面板","窗口","关闭","最小化"]
+    let labels = ["AI 发牌手","隐藏 AI 发牌手","退出 AI 发牌手","编辑","撤销","重做","剪切","复制","粘贴","全选","工作区","看图对比","AI 小面板","窗口","关闭","最小化"]
     let localized = Dictionary(uniqueKeysWithValues:zip(labels, translated[menuLanguage] ?? labels))
     func text(_ key: String) -> String { localized[key] ?? key }
     let bar = NSMenu()
@@ -201,7 +216,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
       edit.addItem(withTitle: text(label), action: Selector(selector), keyEquivalent: key)
     }
     let workspace = make("工作区")
-    for (i, label) in ["AI 发牌手", "AI 创作台", "AI 小面板"].enumerated() {
+    for (i, label) in ["AI 发牌手", "看图对比", "AI 小面板"].enumerated() {
       let item = workspace.addItem(
         withTitle: text(label), action: #selector(switchTab(_:)), keyEquivalent: String(i + 1))
       item.target = self
@@ -228,7 +243,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
       "window.dispatchEvent(new CustomEvent('core-event',{detail:payload}))",
       arguments: ["payload": data], in: nil, in: .page, completionHandler: nil)
   }
-  @discardableResult func open(_ view: String, floating: Bool = false, fromRail: Bool = false)
+  @discardableResult func open(_ view: String, floating: Bool = false, fromRail: Bool = false, startup: Bool = false)
     -> NSWindow
   {
     if let existing = floating ? panel : main {
@@ -259,13 +274,14 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     let web = DealerWebView(frame: .zero, configuration: config)
     web.navigationDelegate = self
     let area = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+    let scale = min(1, area.width / 1309, area.height / 910)
     let rect = NSRect(
-      x: 0, y: 0, width: min(area.width, floating ? 372 : 1180),
-      height: min(area.height - 30, floating ? min(900, area.height * 0.86) : 820))
+      x: 0, y: 0, width: min(area.width, floating ? 372 : round(1309 * scale)),
+      height: min(area.height - 30, floating ? min(900, area.height * 0.86) : round(910 * scale) - 28))
     let w = NSWindow(
       contentRect: rect, styleMask: [.titled, .closable, .resizable, .miniaturizable],
       backing: .buffered, defer: false)
-    w.title = floating ? "AI发牌手" : "AI 发牌手 · 1.0.1"
+    w.title = floating ? "AI发牌手" : "AI 发牌手 · 1.1"
     w.isReleasedWhenClosed = false
     w.delegate = self
     w.contentMinSize = floating ? NSSize(width: 312, height: 396) : NSSize(width: 830, height: 570)
@@ -280,14 +296,27 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
       main = w
     }
     #if !TEST_UI
-    if floating {
-      _ = w.setFrameUsingName("ToolFrame")
-      keepOnScreen(w)
-    } else { w.setFrameAutosaveName("StudioFrame") }
+    if floating { _ = w.setFrameUsingName("ToolFrame") }
     #endif
+    restoreSize(w)
+    keepOnScreen(w)
     web.loadFileURL(renderer.appendingPathComponent("index.html"), allowingReadAccessTo: renderer)
-    w.makeKeyAndOrderFront(nil)
-    app.activate(ignoringOtherApps: true)
+    syncWindowLevels()
+    #if TEST_UI
+    if backgroundQA {
+      w.ignoresMouseEvents = true
+      w.alphaValue = 0
+      w.orderBack(nil)
+      return w
+    }
+    #endif
+    if startup && !app.isActive {
+      // Backend readiness can arrive after the user has switched applications.
+      w.orderFront(nil)
+    } else {
+      w.makeKeyAndOrderFront(nil)
+      if !startup && !app.isActive { app.activate(ignoringOtherApps: true) }
+    }
     return w
   }
   @objc private func screensChanged(_ notification: Notification) {
@@ -343,8 +372,34 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     if w === panel { rail.temporarySize = true }
     if frame != w.frame { w.setFrame(frame, display: true) }
   }
+  // Save only deliberate resizing. Dialog expansion and screen changes are temporary.
+  private func sizeKey(_ w: NSWindow) -> String {
+    return w === panel ? "PanelUserSize" : "DealerUserSize"
+  }
+  private var sizeDefaults: UserDefaults? {
+    #if TEST_UI
+    guard ProcessInfo.processInfo.environment["SIZE_QA"] != nil else { return nil }
+    #endif
+    return .standard
+  }
+  private func restoreSize(_ w: NSWindow) {
+    guard let value = sizeDefaults?.dictionary(forKey: sizeKey(w)),
+      let width = value["width"] as? Double, let height = value["height"] as? Double,
+      width.isFinite, height.isFinite, width > 0, height > 0 else { return }
+    var frame = w.frame
+    let minimum = w.frameRect(forContentRect: NSRect(origin:.zero,size:w.contentMinSize)).size
+    let top = frame.maxY
+    frame.size = NSSize(width:max(width, minimum.width), height:max(height, minimum.height))
+    frame.origin.y = top - frame.height
+    w.setFrame(frame, display:false)
+    if w === main { w.center() }
+  }
   func windowDidEndLiveResize(_ notification: Notification) {
-    if let w = notification.object as? NSWindow, w === panel { saveNormalPanel(w); return }
+    guard let w = notification.object as? NSWindow, w === main || w === panel,
+      !w.styleMask.contains(.fullScreen), !w.isMiniaturized,
+      beforeSettings[ObjectIdentifier(w)] == nil, beforeExpand[ObjectIdentifier(w)] == nil else { return }
+    sizeDefaults?.set(["width":w.frame.width, "height":w.frame.height], forKey:sizeKey(w))
+    saveNormalPanel(w)
   }
   func windowDidMove(_ notification: Notification) {
     if let window = notification.object as? NSWindow, window === panel, !rail.temporarySize {
@@ -413,13 +468,15 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         replyHandler(true, nil)
         return
       }
-      if key == "ui:appearance", let dark = params.first as? Bool, params.count == 3, let title = params[1] as? String, let lang = params[2] as? String {
+      if key == "ui:appearance", let dark = params.first as? Bool, params.count == 4, let title = params[1] as? String, let lang = params[2] as? String {
         if menuLanguage != lang { menuLanguage = lang; menu() }
         w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         w.titlebarAppearsTransparent = true
-        let shade: CGFloat = w === panel ? (dark ? 0.26 : 0.78) : (dark ? 0.216 : 0.96)
-        w.backgroundColor = NSColor(srgbRed: shade, green: shade, blue: shade, alpha: 1)
-        w.title = w === panel ? title : title + " · 1.0.1"
+        if let rgb = params[3] as? [Int], rgb.count == 3, rgb.allSatisfy({ (0...255).contains($0) }) {
+          w.backgroundColor = NSColor(srgbRed: CGFloat(rgb[0])/255, green: CGFloat(rgb[1])/255,
+            blue: CGFloat(rgb[2])/255, alpha: 1)
+        }
+        w.title = w === panel ? title : title + " · 1.1"
         replyHandler(true, nil)
         return
       }
@@ -485,9 +542,9 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
           if let n = args.firstIndex(of: "--handoff"), args.indices.contains(n + 1) {
             core.send(["type": "handoff", "token": args[n + 1]])
           } else if args.contains("--panel") {
-            open("tool", floating: true)
+            open("tool", floating: true, startup: true)
           } else {
-            open("dealer")
+            open("dealer", startup: true)
           }
         }
         #if TEST_UI
@@ -509,7 +566,7 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         if value == "focus" { show("tool") }
       case "pin":
         pinned = payload as? Bool ?? false
-        if let panel, !rail.isLinked(panel) { panel.level = pinned ? .floating : .normal }
+        syncWindowLevels()
       case "rail":
         if value == "enable" || value == "disable" {
           enabled = value == "enable"
@@ -527,10 +584,11 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         result = ["login": login, "enabled": enabled, "quitWithPS": quitWithPS, "available": true, "error": ""]
       case "idle":
-        guard pendingExit != nil, quitWithPS, !quitting, !reopeningPS, photoshopApps().isEmpty else { return }
+        guard pendingExit != nil, quitWithPS, !quitting, photoshopApps().isEmpty else { return }
         if payload as? Bool == true {
-          pendingExit = nil
-          app.terminate(nil)
+          // NSApp.terminate runs a nested event loop for terminateLater. The
+          // next default-mode turn avoids re-entering the backend callback.
+          perform(#selector(finishIdleExit), with: nil, afterDelay: 0)
         } else { checkExitWhenIdle() }
       case "terminate":
         stopping = payload as? Bool ?? false
@@ -545,9 +603,11 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         result = ["canceled": !accepted, "filePath": panel.url?.path ?? ""]
       case "import":
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
+        panel.canChooseDirectories = data["directory"] as? Bool ?? false
+        panel.canChooseFiles = !panel.canChooseDirectories
+        panel.canCreateDirectories = panel.canChooseDirectories
         panel.allowsMultipleSelection = data["multiple"] as? Bool ?? false
-        panel.allowedContentTypes = [.png, .jpeg, .webP]
+        if panel.canChooseFiles { panel.allowedContentTypes = [.png, .jpeg, .webP] }
         let accepted = panel.runModal() == .OK
         result = ["canceled": !accepted, "filePaths": panel.urls.map(\.path)]
       case "psStarted":
@@ -560,9 +620,6 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
           if let path = instance.bundleURL?.path { running[path] = instance.processIdentifier }
         }
         result = running
-      case "openPS":
-        if let id { Task { await self.openPhotoshop(value, id) } }
-        return
       case "uxp":
         let ccx = resources.appendingPathComponent("AIPokerDealer.ccx")
         guard let installer = NSWorkspace.shared.urlForApplication(toOpen: ccx),
@@ -607,6 +664,11 @@ final class Dealer: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
   }
 }
 let delegate = MainActor.assumeIsolated { Dealer() }
+#if TEST_UI
+let backgroundQA = ProcessInfo.processInfo.environment["DEALER_PROVIDER_TEST"] == "1"
+app.setActivationPolicy(backgroundQA ? .accessory : .regular)
+#else
 app.setActivationPolicy(.regular)
+#endif
 app.delegate = delegate
 app.run()

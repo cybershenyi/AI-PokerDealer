@@ -81,78 +81,54 @@ function deploy() {
 function create({ native, store, bridge, follow }) {
   const available = !!native && !process.env.DEALER_QA && fs.existsSync(source);
   let installing = false;
+  const hooksPresent = () => ["selection.jsx", "startup.jsx"].every(name =>
+    fs.existsSync(path.join(bridge.root, "follow", name)));
   async function act(action = "status", id) {
     if (!available) return { available: false };
     const running = await native.psApps();
-    const versions = bridge.platform
-      .findPhotoshopVersions()
-      .map(({ id, version, name }) => ({
-        id,
-        version,
-        name,
-        running: !!running[id],
-      }));
-    const ps =
-      versions.find(
-        (p) => p.id === (id || store.get("settings.selectedPhotoshopId")),
-      ) ||
-      versions.find((p) => p.running) ||
-      versions[0];
-    let message = "";
-    if (action === "install" || action === "restart") {
-      if (!ps || (id && id !== ps.id)) throw Error("请重新选择 Photoshop");
+    const versions = bridge.platform.findPhotoshopVersions().map(({ id, version, name }) =>
+      ({ id, version, name, running: !!running[id] }));
+    const ps = versions.find(p => p.id === (id || store.get("settings.selectedPhotoshopId")))
+      || versions.find(p => p.running) || versions[0];
+    let installed = matches();
+    let registered = !!store.get("settings.pluginVersion") && hooksPresent();
+    // The old pluginRestart flag also recorded no-op repairs. Only actual
+    // replacements made by this installer establish a pending restart.
+    let pending = store.get("settings.pluginPendingHosts") || {};
+    if (action === "install" || action === "register") {
+      if (!ps || !id || ps.id !== id) throw Error("请重新选择 Photoshop");
       if (installing) throw Error("插件安装正在进行");
       installing = true;
       try {
-        if (action === "install") {
-          try {
-            deploy();
-          } catch (e) {
+        if (!installed) {
+          if (action !== "install") throw Error("请先安装 Photoshop 插件");
+          try { deploy(); } catch {
             throw Error("未能写入 Adobe 共享插件目录，请检查权限和同名插件。");
           }
-          store.patch("settings", {
-            selectedPhotoshopId: ps.id,
-            pluginRestart: running[ps.id] || null,
-          });
-        } else if (!matches()) throw Error("请先安装 Photoshop 插件");
-        if (!ps.running || action === "restart") {
-          await native.openPS(ps.id);
-          ps.running = true;
+          installed = true;
+          pending = { ...running };
+          store.patch("settings", { pluginPendingHosts: pending, pluginRestart: null });
         }
-        const result = await follow.register({ appPath: ps.id });
-        if (result !== "OK")
-          throw Error("联动注册失败，请在 Photoshop 就绪后重试。");
-        store.patch("settings", {
-          pluginVersion: version,
-          skipSetup: false,
-          ...(action === "restart" ? { pluginRestart: null } : {}),
-        });
-        message =
-          action === "restart"
-            ? "Photoshop 已重新启动"
-            : "已安装，选区自动获取已就绪。";
+        // Never start or quit Photoshop here. Register only on explicit request.
+        if (ps.running && (!registered || action === "register")) {
+          if ((await native.psApps())[ps.id] !== running[ps.id])
+            throw Error("Photoshop 状态已变化，请重新检测。");
+          if (await follow.register({ appPath: ps.id }) !== "OK")
+            throw Error("联动注册失败，请在 Photoshop 就绪后重试。");
+          registered = true;
+          store.patch("settings", { pluginVersion: version, selectedPhotoshopId: ps.id });
+        }
       } finally {
         installing = false;
       }
     } else if (action === "uxp") {
       await native.openUXP();
-      message = "请按 Creative Cloud 提示安装面板。";
-    } else if (action === "later") {
-      store.set("settings.skipSetup", true);
     } else if (action !== "status") throw Error("未知插件操作");
-    const installed =
-      matches() && store.get("settings.pluginVersion") === version;
+    const hosts = await native.psApps();
+    for (const item of versions) item.running = !!hosts[item.id];
     return {
-      available,
-      versions,
-      installed,
-      restartRequired: !!(
-        ps &&
-        running[ps.id] &&
-        running[ps.id] === store.get("settings.pluginRestart")
-      ),
-      message,
-      showSetup: !installed && !store.get("settings.skipSetup"),
+      available, versions, installed, registered, selectedId: ps?.id,
+      restartRequired: !!(installed && ps && hosts[ps.id] && hosts[ps.id] === pending[ps.id]),
     };
   }
   return { act };

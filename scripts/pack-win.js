@@ -24,7 +24,7 @@ const rpc=read("src/windows/mcp.js").replace("// @tools",()=>"const tools="+JSON
 write(out+"/ui/windows.js",read("src/windows/bridge.js").replace("// @shared-channels",()=>request).replace("// @shared-pixels",()=>shared).replace("// @rpc",()=>rpc));
 const ui=out+"/ui/";
 write(ui+"index.html",read(ui+"index.html").replace('<script src="locale.js">','<script src="windows.js"></script><script src="preload.js"></script><script src="locale.js">'));
-write(ui+"app.js",read(ui+"app.js").replace('e.metaKey && e.key === "Enter"','e.ctrlKey && e.key === "Enter"').replace(/.*toggle\(s.login .*\n.*<hr>\n/,"").replace(/.*安装联动插件后，开启右侧图标.*\n/,"").replace(/.*<b>Codex<\/b>.*\n/,"").replace('${btn("reload", tr("从 PCS 刷新"), "push")}','').replace(/.*btn\("mcp:configure".*\n/,""));
+write(ui+"app.js",read(ui+"app.js").replace('e.metaKey && e.key === "Enter"','e.ctrlKey && e.key === "Enter"').replace(/.*toggle\(s.login .*\n.*<hr>\n/,"").replace(/.*安装联动插件后，开启右侧图标.*\n/,"").replace(/.*<b>Codex<\/b>.*\n/,"").replace(/.*btn\("mcp:configure".*\n/,""));
 write(ui+"styles.css",read(ui+"styles.css").replaceAll("⌘V","Ctrl+V"));
 const jsx=require("../src/main/core/jsxTemplates"),opts={platformName:"win32",taskRoot:"__ROOT__",reply:"__REPLY__"};
 write(out+"/scripts/capture.jsx",jsx.buildMenuScript(opts));write(out+"/scripts/copy.jsx",jsx.buildMenuScript({...opts,keepSelectionCopy:true}));

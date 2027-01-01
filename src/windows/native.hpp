@@ -146,7 +146,7 @@ string requestHttp(J &a) {
       headers += "Content-Type: " + type + "\r\n";
   }
   Internet session(
-      WinHttpOpen(L"AI-Dealer/1.0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
+      WinHttpOpen(L"AI-Dealer/1.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
   WinHttpSetTimeouts(session.h, 15000, 20000, 90000, 300000);
   Internet conn(WinHttpConnect(session.h, host.c_str(), u.nPort, 0));
   Internet req(WinHttpOpenRequest(conn.h, body.empty() ? L"GET" : L"POST", route.c_str(), nullptr,

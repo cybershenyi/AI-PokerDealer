@@ -13,6 +13,7 @@ if (
 )
   throw Error("Expected a new test profile");
 const store = new Store();
+if (process.env.DEALER_OVERLAY === "1") store.state.settings.alwaysOnTop = false;
 const token = "comparison";
 const dir = path.join(appSupportDir(), "bridge", "jobs", token);
 fs.mkdirSync(dir, {recursive:true});

@@ -7,8 +7,8 @@
     <key>CFBundleName</key><string>AI 发牌手</string>
     <key>CFBundlePackageType</key><string>8LIZ</string>
     <key>CFBundleSignature</key><string>8BIM</string>
-    <key>CFBundleShortVersionString</key><string>1.0.1</string>
-    <key>CFBundleVersion</key><string>100101</string>
+    <key>CFBundleShortVersionString</key><string>1.1.0</string>
+    <key>CFBundleVersion</key><string>101000</string>
     <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>

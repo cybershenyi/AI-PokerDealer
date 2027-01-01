@@ -20,7 +20,7 @@ AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards 
 
 *Each card represents a seat. Flip a card face up and check its model to include it in the next batch.*
 
-**Switch to English** by clicking the flag in the upper-right corner and choosing **English**. Version 1.0.1 starts in Simplified Chinese and remembers your choice.
+**Switch to English** by clicking the flag in the upper-right corner and choosing **English**. Version 1.1 starts in Simplified Chinese and remembers your choice.
 
 ## Compatibility and updates
 
@@ -34,7 +34,7 @@ AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards 
 
 ### 1. Connect Photoshop
 
-**Mac** — Quit any previous beta, open the DMG and drag AI发牌手 into Applications. Launch it, select your Photoshop version, install the plugin, approve the requested permissions and restart Photoshop. Apple has notarized version 1.0.1.
+**Mac** — Quit any previous beta, open the DMG and drag AI发牌手 into Applications. Launch it, select your Photoshop version, install the plugin, approve the requested permissions and restart Photoshop. Apple has notarized version 1.1.
 
 **Windows** — Extract the entire ZIP, start Photoshop and run `AI-Dealer.exe`. Make sure the WebView2 runtime is installed.
 

@@ -83,7 +83,7 @@ function catalog(seats, studio = {}) {
               ))),
       ),
     );
-    if (protocol === "qwen") ids.add("qwen-image-3.5");
+    if (protocol === "qwen") for (const m of bundled.find(p => p.id === "qwen").models) ids.add(m.id);
     const icon = {
       Grok: "grok",
       Gemini: "gemini",

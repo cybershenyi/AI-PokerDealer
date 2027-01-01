@@ -18,7 +18,8 @@ function installImageZoom(dialog) {
   bar.className="photoZoom";
   bar.title=tr("滚轮缩放，拖动平移，双击复位");
   bar.innerHTML=`<small>${tr("联动缩放")}</small><button data-zoom="out" title="${tr("缩小图片")} (−)" aria-label="${tr("缩小图片")}">−</button><button data-zoom="fit" title="${tr("适应窗口")} (0)">100%</button><button data-zoom="in" title="${tr("放大图片")} (+)" aria-label="${tr("放大图片")}">+</button>`;
-  dialog.querySelector(".dialogTitle strong").after(bar);
+  if (dialog.classList.contains("inlinePreview")) dialog.querySelector(".compareTools").append(bar);
+  else dialog.querySelector(".dialogTitle strong").after(bar);
   const [minus,fit,plus]=bar.querySelectorAll("button");
   const controller=new AbortController(), signal=controller.signal;
   let z=1, x=0, y=0, drag=null, moved=false;
@@ -197,11 +198,17 @@ function comparisonSources(g) {
   return sources;
 }
 
+async function rememberCompareMode(mode) {
+  if (!["pair","wipe"].includes(mode)) return;
+  S.settings.compareMode = mode;
+  localStorage.setItem("compareMode",mode);
+  await AI.set("settings.compareMode",mode);
+}
 function savedCompareMode(fallback = "wipe") {
-  const mode = localStorage.getItem("compareMode");
+  const mode = S?.settings?.compareMode ?? localStorage.getItem("compareMode");
   return mode === "pair" || mode === "wipe" ? mode : fallback;
 }
-function openPreview(id, startBatch = false, initialMode = savedCompareMode(), startSource = "") {
+function openPreview(id, startBatch = false, initialMode = savedCompareMode(), startSource = "", host = null) {
   const g = candidate(id);
   if (!g) return show("zoom", tr("图像预览"), picture(id, "zoom"));
   const list = items(), pos = list.findIndex(x => x.id === id);
@@ -209,10 +216,7 @@ function openPreview(id, startBatch = false, initialMode = savedCompareMode(), s
   const peers = batchPeers(g);
   const selected = items().filter(x => selection.includes(x.id)).sort((a,b) => a.seat - b.seat || a.subIndex - b.subIndex);
   const group = selected.length > 1 && selected.includes(g) ? selected : peers;
-  show(
-    "zoom",
-    tr("图像预览"),
-    `<div class="comparePreview" data-mode="single">
+  const markup = `<div class="comparePreview" data-mode="single">
       <div class="compareTools">
         <div role="group" aria-label="${tr("查看方式")}">
           <button data-compare-mode="single" aria-pressed="true">${tr("单图")}</button>
@@ -237,10 +241,15 @@ function openPreview(id, startBatch = false, initialMode = savedCompareMode(), s
       </div>
       <div class="batchGrid"></div>
       <small role="status" data-compare-status></small>
-    </div>
+    </div>`;
+  if (host) {
+    host.innerHTML = markup;
+    host.disposeZoom = installImageZoom(host);
+    hydrate(host);
+  } else show("zoom", tr("图像预览"), markup + `
     <div class="actions">${btn("return-results:"+g.id,tr("返回候选图"))}${editActions(g)}${list.length > 1 && pos >= 0 ? `<span class="push previewSteps"><button data-step="prev" title="${tr("上一张")} (←)">← ${tr("上一张")}</button><b>${pos + 1} / ${list.length}</b><button data-step="next" title="${tr("下一张")} (→)">${tr("下一张")} →</button></span>` : ""}</div>`,
   );
-  const root = modal.querySelector(".comparePreview");
+  const root = (host || modal).querySelector(".comparePreview");
   const find = (selector) => root.querySelector(selector);
   const source = find("[data-compare-source]");
   const pick = find("[data-compare-pick]");
@@ -310,7 +319,7 @@ function openPreview(id, startBatch = false, initialMode = savedCompareMode(), s
         status.textContent = tr("无法读取这张对比图，请切换来源或选择本地图片。");
     }
   }
-  for (const button of modal.querySelectorAll("[data-step]")) {
+  for (const button of (host || modal).querySelectorAll("[data-step]")) {
     button.onclick = e => {
       e.stopPropagation();
       const next = (pos + (button.dataset.step === "prev" ? -1 : 1) + list.length) % list.length;
@@ -321,7 +330,7 @@ function openPreview(id, startBatch = false, initialMode = savedCompareMode(), s
     event.stopPropagation();
     const tile = event.target.closest(".batchTile");
     if (tile) {
-      if (tile.dataset.batchId !== id) openPreview(tile.dataset.batchId, true);
+      if (tile.dataset.batchId !== id) host ? inspectResult(tile.dataset.batchId, true) : openPreview(tile.dataset.batchId, true);
       else display(preferred = "single");
       return;
     }
@@ -329,7 +338,7 @@ function openPreview(id, startBatch = false, initialMode = savedCompareMode(), s
     if (!button || button.disabled) return;
     display(button.dataset.compareMode);
     if (["wipe","pair"].includes(root.dataset.mode))
-      localStorage.setItem("compareMode", root.dataset.mode);
+      rememberCompareMode(root.dataset.mode).catch(e=>notice(e.message));
     if (["wipe","pair","single"].includes(root.dataset.mode)) preferred = root.dataset.mode;
   };
   source.onchange = () => { if (preferred === "single") preferred = savedCompareMode(); compare(source.selectedIndex); };

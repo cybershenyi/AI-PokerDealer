@@ -325,3 +325,11 @@ dialog:not(.maximized)::after {
 @container (max-width:365px) {
   .photoZoom {order:3;flex-basis:100%;justify-content:center}
 }
+
+/* Equal-width workbench tabs, independent of the seat-count and batch controls. */
+.table .tableHead .tabs button:is([data-act=desk],[data-act=inspect]),
+.table .inlinePreview .compareTools [role=group] button:is([data-compare-mode=single],[data-compare-mode=wipe],[data-compare-mode=pair]) {
+  box-sizing:border-box; flex:0 0 var(--view-tab); width:var(--view-tab); padding-inline:3px;
+}
+.table { --view-tab:74px }
+:lang(en) .table, :lang(ko) .table, :lang(ja) .table { --view-tab:110px }

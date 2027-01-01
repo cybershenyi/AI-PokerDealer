@@ -67,8 +67,8 @@
           await img.decode();
           if (!img.naturalWidth || !img.naturalHeight) throw Error("图片无法解码");
         }));
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        await Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a => a.finished.catch(() => {})));
+        if (!document.hidden) await Promise.race([new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))), new Promise(resolve=>setTimeout(resolve,300))]);
+        if (!document.hidden) await Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a => a.finished.catch(() => {})));
         const errors = [];
         for (const el of document.querySelectorAll('select, textarea, input:not([type]), input[type=password]')) {
           const style=getComputedStyle(el);
@@ -168,6 +168,8 @@
         try await click(web, action)
         try await check(web, "document.querySelector('dialog[open] \(selector)')")
         if action == "settings" {
+          try await shot(web, prefix + "providers")
+          try await click(web,"pref:1")
           _ = try await web.callAsyncJavaScript(
             """
             const provider=P[Number($("#service").value)];
@@ -220,6 +222,8 @@
         try await click(web, "close")
         try await check(web, "!document.querySelector('dialog').open")
         if action == "settings" {
+          try await shot(web, prefix + "providers")
+          try await click(web,"pref:1")
           try await waitFor("恢复窗口") { web.window?.frame == savedFrame }
         }
       }
@@ -307,7 +311,7 @@
         """, arguments: [:], in: nil, contentWorld: .page)
       try await check(
         web, "D.seats[0].count===2 && amount()===4 && document.querySelector('.card').getAttribute('aria-pressed')==='true' && !document.querySelector('dialog[open]')")
-      for (slots, first, count) in [(1, 3, 6), (2, 6, 8)] {
+      for (slots, first, count) in [(2, 3, 6), (3, 6, 8)] {
         try await click(web, "slots:" + String(slots))
         for index in first..<count { try await click(web, "seat:" + String(index)) }
         try await check(web, "document.querySelectorAll('.card.active').length===\(count)")
@@ -342,6 +346,7 @@
         try await check(main,"document.documentElement.classList.contains('\(theme)') && items().length===8")
         try await check(main,"[...document.querySelectorAll('#language option')].every(o=>o.querySelector('svg')||o.textContent.match(/🇨🇳|🇺🇸|🇯🇵|🇰🇷/))")
         try await click(main,"settings")
+        try await click(main,"pref:1")
         try await check(main,"document.querySelector('[data-act=\"rail:quit-on\"]') && document.querySelector('[data-act=\"place-confirm\"]')")
         try await click(main,"rail:quit-on")
         try await check(main,"document.querySelector('[data-act=\"rail:quit-off\"]') && !skipPlace()")
@@ -351,7 +356,7 @@
         try await click(main,"place-confirm")
         try await check(main,"!skipPlace()")
         try await click(main,"close")
-        try await click(main,"slots:1")
+        try await click(main,"slots:2")
         let bounds = main.window?.frame
         _ = try await main.callAsyncJavaScript("""
           const draftBefore=JSON.stringify(D), keys=P.map(p=>p.keySource);
@@ -360,8 +365,8 @@
           }));
           const expected=layout();
           for(let j=0;j<18;j++){
-            document.querySelector('[data-act="slots:'+(j%3)+'"]').click();
-            if(D.slots!==4+2*(j%3)||layout()!==expected)throw Error("seat layout "+JSON.stringify([j,D.slots,expected,layout(),drawer,busy]));
+            document.querySelector('[data-act="slots:'+(j%4)+'"]').click();
+            if(D.slots!==2+2*(j%4)||layout()!==expected)throw Error("seat layout "+JSON.stringify([j,D.slots,expected,layout(),drawer,busy]));
           }
           changeSlots(1);
           D.seats.forEach(s=>{s.on=false;s.style="auto"});
@@ -437,14 +442,14 @@
         _ = try await main.evaluateJavaScript("window.endArkTest();true")
         try await shot(main,theme+"Six")
         _ = try await main.callAsyncJavaScript("""
-          if (!newerVersion("v1.0.10") || newerVersion("v1.0.0") || newerVersion("v0.99.99")) throw Error("semver");
+          if (!newerVersion("v1.1.1") || newerVersion("v1.1.0") || newerVersion("v1.1") || newerVersion("v1.0.0") || newerVersion("v0.99.99")) throw Error("semver");
           localStorage.removeItem("dealer.seenBuild"); afterUpgrade();
-          if(drawer!=="releaseNotes")throw Error("legacy");close();
+          if(modal.open)throw Error("legacy modal");
           localStorage.setItem("dealer.seenBuild","90511");afterUpgrade();
-          if (drawer!=="releaseNotes"||!modal.textContent.includes("AI Dealer")) throw Error("notice");
+          if (modal.open || localStorage.getItem("dealer.seenBuild")!==String(dealerBuild)) throw Error("notice");
           close();afterUpgrade();if(modal.open)throw Error("duplicate");
-          await checkUpdate(async()=>"v1.1.0");
-          if(!modal.textContent.includes("v1.1.0"))throw Error("update");close();
+          await checkUpdate(async()=>"v1.2.0");
+          if(!modal.textContent.includes("v1.2.0"))throw Error("update");close();
           await checkUpdate(async()=>{throw Error("offline")}); if(!modal.querySelector('[data-act="releasePage"]'))throw Error("offline"); close();
           await remoteControl({op:"updates",value:"notes"});
           """,arguments:[:],in:nil,contentWorld:.page)
@@ -529,7 +534,186 @@
       }
     }
 
+    func overlayTest() async throws {
+      let web = try await ready()
+      guard let main = dealer.main, let ps = dealer.photoshopApps().first,
+            let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+      else { throw UIFailure("Requires Photoshop and Finder") }
+      let initial = NSWorkspace.shared.frontmostApplication
+      defer { initial?.activate(options: []) }
+      for theme in ["light","dark"] {
+        if try await web.evaluateJavaScript("document.documentElement.classList.contains('"+theme+"')") as? Bool != true {
+          try await click(web, "theme")
+        }
+        _ = try await web.callAsyncJavaScript("""
+          const input = document.querySelector("#prompt");
+          input.focus();
+          localStorage.setItem("dealer.seenBuild","100201");
+          document.querySelector("output").textContent="";
+          afterUpgrade();
+          if (modal.open || document.activeElement !== input || !document.querySelector("output").textContent.includes(dealerVersion)) throw Error("blocking notice");
+          document.querySelector("output").textContent="";
+          afterUpgrade();
+          if (modal.open || document.querySelector("output").textContent) throw Error("repeated notice");
+          """, arguments:[:], in:nil, contentWorld:.page)
+        try await shot(web,theme+"Overlay")
+      }
+      let panel = dealer.open("tool",floating:true)
+      _ = try await ready(true)
+      for target in [ps,finder,ps] {
+        NSApp.activate(ignoringOtherApps: true)
+        try await waitFor("dealer active") { NSApp.isActive }
+        _ = target.activate(options: [.activateIgnoringOtherApps])
+        let level: NSWindow.Level = target === ps ? .floating : .normal
+        try await waitFor("window levels") {
+          target.isActive && main.level == level && panel.level == level
+        }
+        for _ in 0..<12 {
+          try await Task.sleep(nanoseconds: 100_000_000)
+          guard target.isActive, !NSApp.isActive, main.isVisible, panel.isVisible,
+            main.level == level, panel.level == level else { throw UIFailure("focus changed") }
+        }
+        print("PASS overlay",target.bundleIdentifier ?? "",main.level.rawValue,panel.level.rawValue)
+      }
+    }
     func run() async throws {
+      if ProcessInfo.processInfo.environment["DEALER_PROVIDER_TEST"] == "1" {
+        let web = try await ready()
+        try await check(web,"items().length>0 && !modal.open")
+        if let phase = ProcessInfo.processInfo.environment["SIZE_QA"], let main = web.window {
+          let panel = dealer.open("tool",floating:true)
+          for (window,size) in [(main,NSSize(width:1048,height:697)),(panel,NSSize(width:349,height:519))] {
+            if phase=="write" {
+              window.setFrame(NSRect(origin:window.frame.origin,size:size),display:false)
+              dealer.windowDidEndLiveResize(Notification(name:NSWindow.didEndLiveResizeNotification,object:window))
+            }
+            guard window.frame.size==size else { throw UIFailure("size mismatch \(window.frame)") }
+          }
+          UserDefaults.standard.synchronize()
+          print("PASS independent window sizes",phase)
+          return
+        }
+        if let expected = ProcessInfo.processInfo.environment["TEST_COMPARE"] {
+          try await check(web,"items().length>0")
+          _ = try await web.evaluateJavaScript("openPreview('img_round');true")
+          try await check(web,"document.querySelector('.comparePreview')?.dataset.mode==='\(expected)'")
+          let next = expected == "wipe" ? "pair" : "wipe"
+          _ = try await web.evaluateJavaScript("document.querySelector('[data-compare-mode=\(next)]').click();true")
+          try await check(web,"savedCompareMode()==='\(next)'")
+          _ = try await web.callAsyncJavaScript("if((await AI.state()).settings.compareMode!==next)throw Error('persistence')",arguments:["next":next],in:nil,contentWorld:.page)
+          print("PASS restart",expected,next)
+          return
+        }
+        for theme in ["dark","light"] {
+          if try await web.evaluateJavaScript("document.documentElement.classList.contains('"+theme+"')") as? Bool != true {
+            try await click(web,"theme")
+          }
+          try await check(web,"document.documentElement.classList.contains('"+theme+"')")
+          _ = try await web.evaluateJavaScript("D.op=2;D.slots=8;D.seats.forEach(s=>s.on=false);['openai','qwen'].forEach((id,i)=>Object.assign(D.seats[i],{provider:id,model:byId(id).models[0].id,on:true}));D.resolution='2K';D.quality='high';render();true")
+          try await click(web,"ratio:5")
+          try await check(web,"document.querySelectorAll('.aspectGrid button').length===9 && creationOptions(D.seats[0]).spec.size==='2560x1440' && document.querySelector('#prompt').offsetHeight>=145")
+          try await shot(web,theme+"Create")
+          try await click(web,"seat-settings:0")
+          try await click(web,"seatProvider:0:"+String(try await web.evaluateJavaScript("P.findIndex(p=>p.id==='qwen')") as! Int))
+          try await click(web,"seatModel:0:1")
+          try await check(web,"D.seats[0].model===byId('qwen').models[1].id && !!document.querySelector('.seatModels button.on')")
+          try await shot(web,theme+"Chooser")
+          try await click(web,"close")
+          _ = try await web.evaluateJavaScript("D.seats.forEach(s=>s.on=false);true")
+          _ = try await web.evaluateJavaScript("D.op=1;D.prompt='test';D.refs=[{file:items()[0].id}];render();true")
+          let frame = web.window?.frame
+          _ = try await web.evaluateJavaScript("window.geometry=()=>['.rail','#prompt','.deck','.tray'].map(x=>{const r=document.querySelector(x).getBoundingClientRect();return [r.y,r.height]}).flat().join(',');window.layout8=null;true")
+          for index in [3,1,0,2,3] {
+            try await click(web,"slots:\(index)")
+            try await check(web,"document.querySelectorAll('.slot').length===\(2+index*2)")
+            guard web.window?.frame == frame else { throw UIFailure("window resized") }
+            _ = try await web.evaluateJavaScript("if(!window.layout8)window.layout8=geometry();if(layout8!==geometry())throw Error(geometry()+' vs '+layout8);true")
+            try await shot(web,theme+"Table\(index)")
+          }
+          try await click(web,"inspect:img_round")
+          try await check(web,"!modal.open && !!document.querySelector('.inlinePreview .comparePreview')")
+          try await check(web,"document.querySelector('.inlinePreview [data-compare-mode=pair]')?.disabled===false")
+          _ = try await web.evaluateJavaScript("connections.mcp.state={enabled:true,connected:false};render();true")
+          let widths = try await web.evaluateJavaScript("""
+            (() => {
+              const tabs=[...document.querySelectorAll('.tableHead [data-act=desk],.tableHead [data-act=inspect],.inlinePreview [data-compare-mode]:not([data-compare-mode=batch])')].map(b=>b.offsetWidth);
+              const dot=getComputedStyle(document.querySelector('header .mcpIndicator.waiting'),'::before').width;
+              if(tabs.length!==5 || new Set(tabs).size!==1 || dot!=='7px') throw Error(tabs+' '+dot);
+              return tabs.join(',')+' MCP '+document.querySelector('.mcpButton').offsetWidth;
+            })()
+          """)
+          print("PASS widths",widths ?? "")
+          for mode in ["pair","wipe"] {
+            _ = try await web.evaluateJavaScript("document.querySelector('.inlinePreview [data-compare-mode=\(mode)]').click();true")
+            try await check(web,"document.querySelector('.inlinePreview .comparePreview')?.dataset.mode==='\(mode)'")
+            try await shot(web,theme+mode)
+          }
+          try await click(web,"desk")
+          try await check(web,"geometry()===layout8 && D.prompt==='test' && D.refs.length===1")
+          try await check(web,"pastedPrompt('GPT 2.6 Sunburst · 改色 · 红')==='改色 · 红' && pastedPrompt('千问 Image 3.5 · 换背景')==='换背景' && pastedPrompt('上海 · 夜景')==='上海 · 夜景'")
+          let toolbar = try await web.evaluateJavaScript("getComputedStyle(document.querySelector('header')).backgroundColor") as? String
+          guard let color = web.window?.backgroundColor.usingColorSpace(.sRGB) else { throw UIFailure("missing window color") }
+          let channels = [color.redComponent,color.greenComponent,color.blueComponent].map { String(Int(($0*255).rounded())) }.joined(separator:", ")
+          guard toolbar == "rgb(" + channels + ")" else { throw UIFailure("titlebar mismatch: "+channels) }
+          print("PASS titlebar",theme,channels)
+          try await click(web,"previewRef:0")
+          try await check(web,"modal.open && modal.querySelector('img.zoom')?.naturalWidth>0 && D.refs.length===1")
+          try await click(web,"close")
+          try await click(web,"unref:0")
+          try await check(web,"D.refs.length===0 && !modal.open")
+          _ = try await web.evaluateJavaScript("settings(P.findIndex(p=>p.id==='qwen')); true")
+          try await check(web,"document.querySelectorAll('#providerNav button').length===9 && document.querySelectorAll('.modelList button').length>=4")
+          try await shot(web,theme+"Providers4")
+          _ = try await web.evaluateJavaScript("document.querySelector('#profileTitle').click();document.querySelector('#profileName').value='Qwen Test';document.querySelectorAll('.presetIcons button')[9].click();true")
+          try await shot(web,theme+"Profile")
+          _ = try await web.evaluateJavaScript("document.querySelector('#profileEditor .primary').click();true")
+          try await check(web,"document.querySelector('#profileTitle strong').textContent==='Qwen Test' && document.querySelector('#profileTitle img').src.endsWith('brand-deepseek.png') && byId('qwen').name==='Qwen Test'")
+          _ = try await web.evaluateJavaScript("document.querySelector('#profileTitle').click();document.querySelector('#profileEditor .flat').click();document.querySelector('#profileEditor .primary').click();true")
+          try await check(web,"document.querySelector('#profileTitle strong').textContent!=='Qwen Test' && !profileFor(byId('qwen')).icon")
+
+          try await click(web,"chooseModel:1")
+          try await check(web,"document.querySelector('#pick').selectedIndex===1")
+          _ = try await web.evaluateJavaScript("window.prefRect=()=>[modal.offsetTop,modal.offsetHeight,modal.offsetWidth].join(',');window.prefStart=prefRect();true")
+          for tab in [1,2,0] {
+            try await click(web,"pref:\(tab)")
+            try await check(web,"prefRect()===prefStart")
+            if tab == 2 {
+              _ = try await web.callAsyncJavaScript("""
+                const old=modal.firstElementChild;
+                for(const tag of ["v1.1.0","v1.2",null]){
+                  await checkUpdate(async()=>{if(!tag)throw Error("offline");return tag});
+                  if(old!==modal.firstElementChild||!modal.open||prefStart!==prefRect()||document.querySelectorAll('#aboutUpdate button').length!==1||document.querySelector('[data-pref="2"]').hidden)throw Error("lost settings");
+                }
+                await checkUpdate(async()=>"v1.1.0");
+              """,arguments:[:],in:nil,contentWorld:.page)
+              try await shot(web,theme+"About")
+            }
+          }
+          try await click(web,"manualModel")
+          try await check(web,"!document.querySelector('#customId').hidden")
+          try await click(web,"pref:1")
+          try await check(web,"document.querySelector('#railControls').offsetWidth>0")
+          try await click(web,"close")
+          try await click(web,"view:dealer")
+        }
+        print("PASS unified workspace, fixed heights, provider settings, reference preview/removal")
+        return
+      }
+      if let mode = ProcessInfo.processInfo.environment["DEALER_EXIT_TEST"] {
+        let web = try await ready()
+        try await check(web, "document.querySelectorAll('.card').length > 0 && !modal.open")
+        if mode == "follow" {
+          guard dealer.photoshopApps().isEmpty else { throw UIFailure("Photoshop is open") }
+          dealer.simulatePhotoshopExit()
+        } else if mode == "dock" {
+          guard NSRunningApplication.current.terminate() else { throw UIFailure("Quit request rejected") }
+        } else { throw UIFailure("Unknown test") }
+        try await Task.sleep(nanoseconds: 8_000_000_000)
+        throw UIFailure("Quit timed out")
+      }
+      if ProcessInfo.processInfo.environment["DEALER_OVERLAY"] == "1" {
+        return try await overlayTest()
+      }
       if ProcessInfo.processInfo.environment["DEALER_SMOKE"] == "1" {
         return try await winFixSmoke()
       }
@@ -557,7 +741,7 @@
             "document.querySelector('main.\(tab)') && document.querySelector('nav .on').dataset.act === 'view:\(tab)'"
           )
           guard dealer.panel == nil else { throw UIFailure("重复点击标签打开了额外窗口") }
-          if tab == "dealer" { try await click(main, "slots:0") }
+          if tab == "dealer" { try await click(main, "slots:1") }
           if tab != "dealer" { try await check(main, "items().length===\(theme == "dark" ? 7 : 8) && workspaceTasks().length===0") }
           try await shot(main, theme + tab)
           if tab == "dealer" {
@@ -640,13 +824,13 @@
             )
             try await shot(main, theme + "seat")
             try await click(main, "close")
-            try await click(main, "slots:1")
+            try await click(main, "slots:2")
             try await check(main, "document.querySelectorAll('.card').length === 6")
             try await shot(main, theme + "dealer6")
-            try await click(main, "slots:2")
+            try await click(main, "slots:3")
             try await check(main, "document.querySelectorAll('.card').length === 8")
             try await shot(main, theme + "dealer8")
-            try await click(main, "slots:0")
+            try await click(main, "slots:1")
             try await cardLayouts(main, theme)
           }
         }

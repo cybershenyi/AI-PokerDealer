@@ -69,7 +69,7 @@ routes.forEach(([id, label]) => {
 });
 
 el("refresh").addEventListener("click", () => {
-  status("AI 发牌手 · 1.0.1");
+  status("AI 发牌手 · 1.1");
   refresh();
 });
 el("copy").addEventListener("click", () => run(

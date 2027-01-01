@@ -319,6 +319,7 @@ function buildMenuScript(opts) {
     "      hostVersion: app.version,",
     "      docId: doc.id,",
     "      docName: doc.name,",
+    "      docPath: (function(){try{return doc.fullName.fsName;}catch(e){return null;}})(),",
     "      docSaved: doc.saved,",
     "      width: W,",
     "      height: H,",

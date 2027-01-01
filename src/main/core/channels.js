@@ -65,7 +65,7 @@ const providers = [
     model,
     ...({
       openai: ["gpt-image-2.6-flare", "gpt-image-1"],
-      qwen: ["qwen-image-3.5"],
+      qwen: ["qwen-image-3.5", "qwen-image-2.0-pro", "qwen-image-2.0"],
       doubao: ["doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915", "doubao-seedream-4-0-260415"],
       plan: ["doubao-seedream-5.0-pro", "doubao-seedream-5.0-flash"],
     }[id] || []),
@@ -163,6 +163,9 @@ function request(t, p, key) {
     model = t.modelId,
     prompt = t.prompt,
     size = source ? "auto" : t.size || "1024x1024";
+  const ratio = !source && t.aspectRatio;
+  const tier = !source && t.resolution;
+  const quality = !source && model.startsWith("gpt-image-") && t.quality ? {quality:t.quality} : {};
   const files = [
     ...(source ? [source] : []),
     ...(t.refs || []).map((x) => x.file),
@@ -230,6 +233,7 @@ function request(t, p, key) {
     body = {
       model,
       n: 1,
+      ...(ratio ? {image_config:{aspect_ratio:ratio}} : {}),
       modalities: model.startsWith("google/") ? ["image", "text"] : ["image"],
       messages: [
         {
@@ -243,6 +247,8 @@ function request(t, p, key) {
     };
   } else if (p.protocol === "grok") {
     body = { model, prompt, n: 1, response_format: "b64_json" };
+    if (ratio) body.aspect_ratio = ratio;
+    if (tier) body.resolution = tier.toLowerCase();
     if (uris.length) {
       route = "/images/edits";
       const images = uris.map((url) => ({ type: "image_url", url }));
@@ -270,7 +276,8 @@ function request(t, p, key) {
         ...(!source
           ? {
               imageConfig: {
-                aspectRatio: {
+                ...(tier ? {imageSize:tier} : {}),
+                aspectRatio: ratio || {
                   "1024x1024": "1:1",
                   "1536x1024": "3:2",
                   "1024x1536": "2:3",
@@ -289,7 +296,7 @@ function request(t, p, key) {
         : {}),
       size: source
         ? seedSize
-        : {
+        : ratio ? size : {
             "1024x1024": "2048x2048",
             "1536x1024": "2496x1664",
             "1024x1536": "1664x2496",
@@ -329,6 +336,7 @@ function request(t, p, key) {
         ? "请直接编辑第一张输入图片。只改变用户指定的内容，保留其余内容、构图、视角、人物身份和姿势。用户要求：" + prompt
         : prompt,
       size,
+      ...quality,
       n: String(t.count || 1),
     }))
       body.append(k, v);
@@ -352,7 +360,7 @@ function request(t, p, key) {
         "mask.png",
       );
     }
-  } else body = { model, prompt, size, n: t.count || 1 };
+  } else body = { model, prompt, size, ...quality, n: t.count || 1 };
   return {
     url: p.baseUrl.replace(/\/+$/, "") + route,
     options: {
@@ -461,4 +469,4 @@ function output(t, bytes) {
     height: pic.height,
   };
 }
-module.exports = { hiapi, providers, request, unpack, output, caps };
+module.exports = { checkArkRoute, hiapi, providers, request, unpack, output, caps };

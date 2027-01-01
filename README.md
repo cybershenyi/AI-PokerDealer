@@ -31,7 +31,7 @@ AI 发牌手是一款带独立工具窗口的 **Adobe Photoshop 插件**。在�
 
 ### 1. 打开 Photoshop 联动
 
-- **Mac**　退出旧测试版，将 DMG 里的「AI发牌手」拖到「应用程序」。打开后选中 Photoshop 版本，点「安装插件」，按提示授权并重启 Photoshop。1.0.1 已通过 Apple 公证。
+- **Mac**　退出旧测试版，将 DMG 里的「AI发牌手」拖到「应用程序」。打开后选中 Photoshop 版本，点「安装插件」，按提示授权并重启 Photoshop。1.1 已通过 Apple 公证。
 - **Windows**　完整解压 ZIP 后运行 AI-Dealer.exe。需要系统 WebView2 和正在运行的 Photoshop，使用 COM 联动。已通过交叉构建与界面模拟，仍待 Windows 真机联调。
 - **小面板**　点击「弹出小面板」，在画布旁就能取图、选模型、调融合和置入。
 

@@ -20,7 +20,7 @@
 
   contextBridge.exposeInMainWorld("AI", {
     fitSettings: height => globalThis.webkit?.messageHandlers?.dealer ? call("ui:fitSettings",height) : Promise.resolve(),
-    appearance: (dark,title,lang) => globalThis.webkit?.messageHandlers?.dealer ? call("ui:appearance",dark,title,lang) : Promise.resolve(),
+    appearance: (dark,title,lang,rgb) => globalThis.webkit?.messageHandlers?.dealer ? call("ui:appearance",dark,title,lang,rgb) : Promise.resolve(),
     uiReply: (id, ok) => call("ui:reply", id, ok),
     layout: (mode) => call("ui:layout", mode),
     mcp: (action) => call("ui:mcp", action),
@@ -36,7 +36,8 @@
     layerState: () => call("ps:layer"),
     openRelease: () => call("ui:releasePage"),
     openPCS: () => call("ui:pcs"),
-    reload: () => call("ui:sync"),
+    reload: globalThis.chrome?.webview ? undefined : () => call("ui:sync"),
+    discover: globalThis.chrome?.webview ? undefined : id => call("ui:discover", id),
     addModel: (id, m) => call("ui:model", id, m),
     provider: (cfg) => call("ui:provider", cfg),
     state: () => call("core:state"),
@@ -50,6 +51,7 @@
     stopBatch: (id) => call("tasks:stopBatch", id),
     retryTask: (id) => call("tasks:retry", id),
     candidateRef: (id) => call("gallery:candidateRef", id),
+    saveBeside: globalThis.chrome?.webview ? undefined : (id) => call("gallery:saveBeside",id),
     exportImage: (id) => call("gallery:export", id),
     openFolder: (id) => call("gallery:openFolder", id),
     deleteFile: (id) => call("gallery:deleteFile", id),

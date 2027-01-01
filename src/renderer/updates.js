@@ -1,10 +1,23 @@
 "use strict";
-const dealerVersion = "1.0.1";
-const dealerBuild = 100101;
+const dealerVersion = "1.1";
+const dealerBuild = 101000;
 const releaseHistory = [{
   version: dealerVersion,
-  title: "Mac 版后台启动由你决定",
-  en: "Choose when AI Dealer starts on Mac",
+  title: "多模型创作与图片对比",
+  en: "Multi-model creation and image comparison",
+  rows: [
+    ["统一工作区","在同一个窗口切换牌桌和看图对比，支持 2、4、6、8 席。","Workspace","Switch between cards and image comparisons in one window with 2, 4, 6 or 8 seats."],
+    ["创建参数","新增 9 种画面比例，可按模型能力选择分辨率和质量。","Image settings","Choose from nine aspect ratios and set resolution and quality on supported models."],
+    ["图片对比","单击参考图可放大预览，重新打开软件后保留滑动或并排对比方式。","Preview","Click references to enlarge them. Your slider or side-by-side preference persists across launches."],
+    ["厂商管理","支持自定义名称和头像，Mac 版可从 PCS 同步配置或在线获取模型。","Providers","Customize names and icons. On Mac, sync from PCS or fetch models online."],
+    ["批量保存","Mac 版可将多张候选图存回原目录，自动编号并跳过已有文件。","Batch saving","On Mac, save selected images alongside their originals with automatic numbering and no overwrites."],
+    ["设置与更新","切换设置标签保持窗口高度，检测更新直接在关于页显示结果。","Settings","Settings tabs keep their height and update checks display results directly in About."],
+    ["Mac 窗口","改善 Photoshop 联动时的窗口焦点，修复退出时的白屏问题，并减小安装包。","Mac window","Improve focus handling with Photoshop, fix the blank window on quit and reduce the download size."],
+  ],
+}, {
+  version: "1.0.1",
+  title: "Mac 版默认关闭后台自动启动",
+  en: "Automatic background launch disabled by default on Mac",
   rows: [
     ["MCP 连接","Codex 连接或查看工具列表时不再启动主程序。","MCP connections","Connecting or listing tools in Codex no longer launches the Mac app."],
     ["按需唤醒","默认关闭后台唤醒。开启后，调用工具时才会启动发牌手。","Wake on demand","Background wake is off by default. Turn it on to let tool calls start the app."],
@@ -27,11 +40,13 @@ const releaseHistory = [{
   ]
 }];
 function newerVersion(tag) {
-  if (!/^v?\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(tag)) throw Error("Unexpected release tag");
-  const current=dealerVersion.split(".").map(Number);
+  if (!/^v?\d{1,6}\.\d{1,6}(?:\.\d{1,6})?$/.test(tag)) throw Error("Unexpected release tag");
+  const current=dealerVersion.split(" ")[0].split(".").map(Number);
   const next=tag.replace(/^v/,"").split(".").map(Number);
+  while (current.length<3) current.push(0);
+  while (next.length<3) next.push(0);
   const part=next.findIndex((n,i)=>n!==current[i]);
-  return part>=0 && next[part]>current[part];
+  return part<0 ? dealerVersion.includes(" Beta ") : next[part]>current[part];
 }
 function releaseNotes(upgraded=false) {
 
@@ -47,11 +62,8 @@ function afterUpgrade() {
   const last=Number(localStorage.getItem(key));
   if (last>=dealerBuild) return;
   const existing=last>0 || ["dealer","studio","tool","main-scale"].some(k=>localStorage.getItem(k)!==null);
-  if (existing && modal.open) {
-    modal.addEventListener("close",afterUpgrade,{once:true});
-    return;
-  }
-  if (existing) releaseNotes(true);
+  if (existing && !modal.open && !$("output")?.textContent)
+    notice(tr("已更新至") + " " + dealerVersion);
   localStorage.setItem(key,String(dealerBuild));
 }
 async function checkUpdate(read=async()=>{
@@ -61,13 +73,21 @@ async function checkUpdate(read=async()=>{
   if (!response.ok) throw Error("Release unavailable");
   return (await response.json()).tag_name;
 }) {
-  show("update",tr("检测更新"),'<div role="status" id="checkResult">'+tr("正在检测更新…")+'</div>');
-  const box=$("#checkResult");
+  const inline = modal.open && drawer==="settings" && $("#aboutUpdate");
+  if (!inline) show("update",tr("检测更新"),'<div role="status" id="checkResult"></div>');
+  const box=inline || $("#checkResult");
+  const button=inline && modal.querySelector('[data-act="checkUpdate"]');
+  if (button?.disabled) return;
+  if (button) button.disabled=true;
+  box.hidden=false;
+  box.textContent=tr("正在检测更新…");
   try {
     const tag=await read();
     box.textContent=newerVersion(tag)?tr("发现新版本")+" "+tag:tr("已是最新版本")+" · "+dealerVersion;
   } catch {
     box.textContent=tr("检测失败，可前往发布页查看。");
+  } finally {
+    if (button) button.disabled=false;
   }
-  if(box.isConnected && modal.open) box.insertAdjacentHTML("afterend",btn("releasePage",tr("打开发布页"),"primary"));
+  if(box.isConnected && modal.open) box.insertAdjacentHTML("beforeend",btn("releasePage",tr("打开发布页"),inline?"push":"primary"));
 }

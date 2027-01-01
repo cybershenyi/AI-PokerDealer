@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import CFNetwork
 
 // Finder launches do not inherit the proxy preferences used by Safari.
@@ -68,8 +68,10 @@ final class Backend {
     task.standardInput = input
     task.standardOutput = output
     task.standardError = FileHandle.standardError
+    // AppKit waits for terminateLater in modalPanel mode. The quit reply,
+    // confirmation dialog and backend failure must all reach that nested loop.
     task.terminationHandler = { [weak self] _ in
-      DispatchQueue.main.async {
+      RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) {
         guard let self else { return }
         for reply in self.waiting.values { reply(nil, "服务已停止") }
         self.waiting.removeAll()
@@ -89,7 +91,7 @@ final class Backend {
           if let packet = try? JSONSerialization.jsonObject(with: pending) as? Message,
             let op = packet["op"] as? String
           {
-            DispatchQueue.main.async {
+            RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) {
               let id = packet["id"] as? Int
               let data = packet["data"]
               if op == "result", let id, let result = data as? Message {

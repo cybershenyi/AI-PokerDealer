@@ -20,7 +20,7 @@ function ask(op, data) {
 const ipcMain = { handle: (key, handler) => handlers.set(key, handler) };
 const dialog = {
   showMessageBox: (opts) => ask("alert", opts),
-  showOpenDialog: (opts) => ask("import", { multiple: opts.properties.includes("multiSelections") }),
+  showOpenDialog: (opts) => ask("import", { directory:opts.properties.includes("openDirectory"), multiple: opts.properties.includes("multiSelections") }),
   showSaveDialog: (opts) => ask("export", opts.defaultPath),
 };
 const clipboard = {
@@ -140,7 +140,6 @@ module.exports = {
   psApps: () => ask("psApps"),
   psStarted: path => ask("psStarted",path),
   isRunning: async (path) => !!(await ask("psApps"))[path],
-  openPS: (path) => ask("openPS", path),
   openUXP: () => ask("uxp"),
   hasSecret: (id) => ask("hasSecret", id),
   ipcMain,
