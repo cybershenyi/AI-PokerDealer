@@ -15,10 +15,10 @@ AI Dealer is an **Adobe Photoshop plugin** with its own tool window. Flip cards 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dealer-icons-dark.png">
-  <img src="assets/readme/dealer-icons-light.png" width="100%" alt="Eight seats with the Doubao character and seven provider icons">
+  <img src="assets/readme/dealer-icons-light.png" width="100%" alt="Eight seats with OpenAI and Qwen selected">
 </picture>
 
-*Each card represents a seat. Flip a card face up and check its model to include it in the next batch.*
+*OpenAI and Qwen are selected at the eight-seat table. Enter a prompt on the left and submit it to generate an image with each model.*
 
 **Switch to English** by clicking the flag in the upper-right corner and choosing **English**. Version 1.1 starts in Simplified Chinese and remembers your choice.
 

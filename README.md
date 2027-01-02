@@ -15,10 +15,10 @@ AI 发牌手是一款带独立工具窗口的 **Adobe Photoshop 插件**。在�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dealer-icons-dark.png">
-  <img src="assets/readme/dealer-icons-light.png" width="100%" alt="AI 发牌手独立版的八席牌桌">
+  <img src="assets/readme/dealer-icons-light.png" width="100%" alt="AI 发牌手独立版八席牌桌，已选 OpenAI 和千问">
 </picture>
 
-*独立版八席牌桌。豆包·豆姐使用角色卡，其余七席使用厂商图标。点击牌背，翻到正面并勾选模型即可参与生成。*
+*八席牌桌中已选中 OpenAI 和千问。左侧填写一次提示词，点击「提交」即可让两个模型分别生成图片。*
 
 ## 版本与更新
 
